@@ -1,6 +1,6 @@
 # Finite-resolution control amplitudes
 
-Status: Accepted
+Status: Implemented
 Owner: @beomdo-park
 Issue: #17
 
@@ -75,4 +75,11 @@ or scaling statement.
 
 ## Implementation notes
 
-None yet.
+- `bound` must be a positive finite Python float (it is a static value of the custom rule);
+  `quantize` raises `ValueError` otherwise. `bits` accepts any integer type except `bool`.
+- Under `jit` XLA folds the division by the constant `n`, so a compiled level can differ from the
+  eager one by 1 to 2 ulp. The error, exact-bound and idempotence gates hold in both; the
+  bit-identical rollout gate compares like with like (both sides compiled or both eager).
+- The Landau-Zener task is not on this branch, so the exploratory table is not reproduced and its
+  script is not committed here.
+- `gradient="zero"` is `jax.lax.stop_gradient` of the forward value.

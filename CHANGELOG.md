@@ -5,6 +5,13 @@ suffix (`-vN`); a released task is never changed in place.
 
 ## [Unreleased]
 
+### Added
+
+- `qenvs.wrappers.FiniteResolution` and `qenvs.wrappers.quantize`: round the control amplitudes to
+  the levels of a converter with 2 to 16 bits (zero and both bounds are levels), with a
+  straight-through or zero gradient. Opt-in; no task changes. Design in
+  `docs/design/finite-resolution-control.md`.
+
 ### Changed
 
 - CI: a ci or docs run that a GitHub outage fails without any failed step (jobs never

@@ -218,6 +218,36 @@ defined simulation model, not a claim about the order in which every device prod
   reports `info["clip_fraction"]`, the share of channels clipped at `+-B` after the errors were
   applied (0 at `reset`). Report it with your results.
 
+## Finite resolution
+
+```python
+from qenvs.wrappers import ControlErrors, FiniteResolution, quantize
+
+env = FiniteResolution(ControlErrors(task, step_noise=Normal(0.01)), bits=4)
+levels = quantize(pulse, bits=4, bound=task.action_bound)   # what the converter plays
+```
+
+A waveform generator plays a finite set of levels. With `n = 2^(bits-1) - 1`, the action is clipped
+to `[-B, B]`, the code is `k = round(c n / B)` and the level is `k B / n`, except `sign(k) B` when
+`|k| = n` (so that both bounds are exact levels). Zero is a level, which is why a `bits`-bit grid
+has `2^bits - 1` levels. `bits` is an integer from 2 (bang-off-bang) to 16; the full scale `B` is
+the `action_bound` of the wrapped environment, and shape and bounds of the action space do not
+change. No task id changes.
+
+* Order: `FiniteResolution(ControlErrors(env), bits)` rounds the command and then adds the analogue
+  errors, `u = clip((q(a)(1 + epsilon) + o)(1 + xi_k), -B, B)`, as a converter followed by an
+  amplifier does. `ControlErrors(FiniteResolution(env, bits))` gives
+  `q(clip((a(1 + epsilon) + o)(1 + xi_k), -B, B))`: the rounding removes the errors it should
+  have been followed by, so it is the wrong order for this purpose.
+* Gradient: rounding has zero derivative, so a gradient method would stop at once.
+  `gradient="straight_through"` (default) gives derivative 1 for `|x| <= B` (the bound
+  included) and 0 outside; `gradient="zero"` keeps the true derivative, 0. The forward values are
+  identical. The straight-through value is an optimisation aid, not the gradient of the applied
+  pulse.
+* Under `jit` a level can differ from the eager one by an ulp or two (the compiler folds the
+  division by the constant `n`); the error and exactness guarantees hold either way.
+* Lag, bandwidth and time resolution are not modelled here.
+
 ## Reproducibility and the key tree
 
 All random numbers of an episode derive from the episode key alone, through a fixed tree
