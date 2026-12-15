@@ -16,28 +16,6 @@
 | 11 | Computational studies built on the validated models: parameter scans, scaling analysis, new control protocols | literature comparison, independent validation, reproducible scripts; known results and new results reported separately | planned |
 | 12 | Measurement instruments and feedback, non-Markovian baths, many-body models beyond permutation symmetry | separate architecture design and model-specific validation for each | long term |
 
-## Experiments with AI agents
-
-A second track, worked on alongside the physics phases: QEnvS as the place where a person and an
-AI agent run one recorded experiment together on validated physics. The agent proposes
-hypotheses, changes the system and the controls, simulates, analyses and proposes the next
-experiment; the person watches, edits and disputes; the record says who did what and which
-simulation every number comes from.
-
-| Stage | Deliverable | Gate | Status |
-|---|---|---|---|
-| A1 | Lab sessions: shared session directory, MCP server, local view, runs with a second-solver check, sweeps, optimisation, exact parameter sensitivities, hypotheses decided from stored runs (#19) | refused edits change nothing; verdicts follow the stored numbers; an agent connected only through MCP completes an investigation | in review |
-| A2 | Reproducible sessions: `qenvs lab verify` re-runs every cited run and compares it, a Markdown report whose numbers link to runs, a skill file that teaches agents the working loop, the view as an MCP App for hosts that render one | a verified session reproduces every cited number within the solver tolerance | planned |
-| A3 | Your own physics in a session: `HamiltonianModel` systems with the generic checks run before first use, hardware constraints (finite resolution, control errors, response) as session settings | an unchecked or failing model is refused; constraints match the wrappers bit for bit | planned |
-| A4 | Discovery mode: model identification against a hidden system (the agent proposes terms and fits them to simulated measurements, judged on held-out predictions), statistics for hypotheses over parameter distributions, known and new results kept apart | held-out prediction error, seeded repetitions, independent cross-check of any claimed new result | planned |
-| A5 | Shared sessions and challenges: session bundles that anyone can verify locally, challenge sets with hidden systems, results tables built from verified bundles | every listed result passes `verify` from the bundle alone | long term |
-
-Principles for this track: sessions are plain local files with explicit run ids and revisions;
-every edit is validated before it is applied; verdicts and numbers come from stored simulations,
-not from the agent or the person; the person's edits reach the agent through the session, not
-only the chat; agents change registered physics, parameters and controls, and do not run their
-own code inside QEnvS; nothing requires a hosted service or an account.
-
 Phases are an order of work, not deadlines, and they do not fix version numbers (see
 [Stability](stability.md)). A publication is not a release gate.
 
