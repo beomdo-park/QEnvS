@@ -183,4 +183,3 @@ interference), hardware units. Control lag belongs to phase 9.
   at `dt = 0.1`); only the continuous pulse reaches `F = 1`.
 - The QuTiP checks test the solver and the plumbing, since the QuTiP Hamiltonian is written in the
   same convention; the analytic checks anchor the convention.
-- Not done here: the review-log entry (left to the lead).
