@@ -17,13 +17,23 @@ from qenvs.validation import (
     dicke,
     dicke_local,
     lambda_system,
+    landau_zener,
     qubit,
     qubit_battery,
     transmon,
 )
 from qenvs.validation.core import CheckResult, environment_info, result, skipped
 
-MODULES = (qubit, qubit_battery, dicke, dicke_local, lambda_system, transmon, cross_resonance)
+MODULES = (
+    qubit,
+    qubit_battery,
+    dicke,
+    dicke_local,
+    lambda_system,
+    transmon,
+    cross_resonance,
+    landau_zener,
+)
 
 CHECKS: tuple[Callable[[], CheckResult], ...] = tuple(c for m in MODULES for c in m.CHECKS)
 

@@ -82,6 +82,31 @@
     "reference_return": 0.9999999999920284,
     "zero_return": 0.0
   },
+  "qubit/LandauZener-v0": {
+    "action_bound": 5.0,
+    "action_dim": 1,
+    "dt": 0.2,
+    "fixed_pulse_info": {
+      "fidelity": 0.5738213840207155,
+      "p1": 0.6079673387889163,
+      "sx": 0.3268400295489411,
+      "sy": 0.9200802872832476,
+      "sz": -0.21593470844157164
+    },
+    "fixed_pulse_return": 0.535359845559177,
+    "horizon": 25,
+    "info_keys": [
+      "fidelity",
+      "p1",
+      "sx",
+      "sy",
+      "sz"
+    ],
+    "observation_dim": 5,
+    "open_system": false,
+    "reference_return": 0.9612880738391408,
+    "zero_return": 0.34439317992429597
+  },
   "qubit/StateTransfer-v0": {
     "action_bound": 2.0,
     "action_dim": 1,
