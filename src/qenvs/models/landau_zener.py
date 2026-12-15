@@ -49,9 +49,9 @@ def counterdiabatic_amplitude(delta: float, epsilon: float, epsilon_rate: float)
 def bounded_pulse_times(delta: float, bound: float) -> tuple[float, float]:
     """Durations ``(t1, t2)`` of the time-optimal bounded sweep ``+B, 0, -B``.
 
-    Hegerfeldt, Phys. Rev. Lett. 111, 260501 (2013), Eqs. 23 and 24, in the notation of this
-    model, for the ground-state transfer from ``eps = -B`` to ``eps = +B`` (``B >= delta > 0``).
-    The pulse is ``eps = +B`` for ``t1``, ``0`` for ``t2``, ``-B`` for ``t1``; the minimum time
+    Hegerfeldt, Phys. Rev. Lett. 111, 260501 (2013), in the notation of this model, for the
+    ground-state transfer from ``eps = -B`` to ``eps = +B`` (``B >= delta > 0``). The pulse is
+    ``eps = +B`` for ``t1``, ``0`` for ``t2``, ``-B`` for ``t1``; the minimum time
     is ``2 t1 + t2``.
     """
     if not 0.0 < delta <= bound:

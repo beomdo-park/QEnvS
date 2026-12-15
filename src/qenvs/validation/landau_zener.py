@@ -137,11 +137,11 @@ def _env(**kw):
 
 # --------------------------------------------------------------------- checks
 def check_lz_asymptotic_probability() -> CheckResult:
-    """Linear sweep over a growing range converges to ``exp(-pi delta^2 / (2 v))`` as ``1/L``."""
+    """Growing sweep range: the error envelope against ``exp(-pi delta^2 / (2 v))`` is ``c / L``."""
     m = LandauZener()
     v, delta = 1.0, m.delta
     ref = _lz_probability(delta, v)
-    # the finite-range error oscillates with the range, so compare the envelope c(L) = L |P - ref|
+    # the finite-range error oscillates with L and is not monotone, so bound L |P - ref|
     ranges = (10.0, 20.0, 40.0)
     errs = [abs(_p_diabatic(_sweep_final_state(m, v, big_l)) - ref) for big_l in ranges]
     scaled = max(e * big_l for e, big_l in zip(errs, ranges, strict=True))
@@ -151,7 +151,7 @@ def check_lz_asymptotic_probability() -> CheckResult:
         "analytic",
         scaled,
         0.3,
-        f"max L |P - exp(-pi delta^2/2v)|, v={v:g} ({detail}); the error falls as 1/L",
+        f"max L |P - exp(-pi delta^2/2v)|, v={v:g} ({detail}); bounds the 1/L error envelope",
     )
 
 
@@ -220,82 +220,127 @@ def _bang_off_bang(model: LandauZener, bound: float, t1: float, t2: float) -> dq
 
 
 def check_bounded_minimum_time() -> CheckResult:
-    """Hegerfeldt bang-off-bang pulse (B = 5) transfers the ground state with F = 1."""
-    bound = 5.0
-    t1, t2 = bounded_pulse_times(1.0, bound)
-    m = LandauZener(initial_angle=math.atan2(1.0, bound))
-    infid = 1.0 - _target_overlap(m, _bang_off_bang(m, bound, t1, t2), bound)
-    # necessity: a 10% shorter middle step must fail clearly (guards against a pulse that
-    # reaches F = 1 for any t2)
-    infid_short = 1.0 - _target_overlap(m, _bang_off_bang(m, bound, t1, 0.9 * t2), bound)
+    """Hegerfeldt bang-off-bang pulse transfers the ground state with F = 1 at three (delta, B)."""
+    infids, shorts = [], []
+    # B = delta = 1 is the edge of the closed form (t2 = 0); delta = 0.6 tests the delta factors
+    for delta, bound in ((1.0, 5.0), (0.6, 3.0), (1.0, 1.0)):
+        t1, t2 = bounded_pulse_times(delta, bound)
+        m = LandauZener(delta=delta, initial_angle=math.atan2(delta, bound))
+        infids.append(abs(1.0 - _target_overlap(m, _bang_off_bang(m, bound, t1, t2), bound)))
+        if t2 > 0:
+            # necessity: a 10% shorter middle step must fail clearly (guards against a pulse
+            # that reaches F = 1 for any t2)
+            short = _bang_off_bang(m, bound, t1, 0.9 * t2)
+            shorts.append(1.0 - _target_overlap(m, short, bound))
     return _res(
         "bounded_minimum_time",
         "analytic",
-        infid if infid_short > 1e-3 else 1.0,
+        max(infids) if min(shorts) > 1e-3 else 1.0,
         1e-5,
-        f"1 - F after +B, 0, -B for t1 = {t1:.4f}, t2 = {t2:.4f}, B = {bound:g}; "
-        f"1 - F with a 10% shorter middle step: {infid_short:.3f}",
+        "max |1 - F| after +B, 0, -B for (delta, B) = (1, 5), (0.6, 3), (1, 1): "
+        + ", ".join(f"{x:.1e}" for x in infids)
+        + "; 1 - F with a 10% shorter middle step (must exceed 1e-3): "
+        + ", ".join(f"{x:.3f}" for x in shorts),
     )
 
 
 def check_bounded_time_value() -> CheckResult:
-    """``T_min = 2 t1 + t2 = 2.8730`` for ``delta = 1``, ``B = 5``, above the unbounded limit."""
-    t1, t2 = bounded_pulse_times(1.0, 5.0)
-    t_min = 2 * t1 + t2
-    unbounded = 2.0 * math.atan(5.0)
+    """``T_min = 2 t1 + t2``: 2.8730 at ``(delta, B) = (1, 5)``, 4.78834 at ``(0.6, 3)``.
+
+    Both references come from minimising ``a + b + c`` over the pulses ``+B`` for ``a``, ``0``
+    for ``b``, ``-B`` for ``c`` that transfer the ground state exactly, with an SU(2) propagator
+    written separately from this package (SLSQP, 300 random starts): 2.873006 and 4.788344.
+    ``T_min`` must also exceed the unbounded limit ``2 arctan(B / delta) / delta``.
+    """
+    errs, details, above = [], [], True
+    for delta, bound, ref in ((1.0, 5.0, 2.8730), (0.6, 3.0, 4.78834)):
+        t1, t2 = bounded_pulse_times(delta, bound)
+        t_min = 2 * t1 + t2
+        unbounded = 2.0 * math.atan(bound / delta) / delta
+        above = above and t_min > unbounded
+        errs.append(abs(t_min - ref))
+        details.append(
+            f"(delta, B) = ({delta:g}, {bound:g}): T_min = {t_min:.5f} vs {ref}, "
+            f"unbounded {unbounded:.5f}"
+        )
     return _res(
         "bounded_time_value",
         "analytic",
-        t_min - 2.8730 if t_min > unbounded else 1.0,
+        max(errs) if above else 1.0,
         1e-4,
-        f"|T_min - 2.8730| with T_min = {t_min:.5f} (unbounded limit {unbounded:.5f}, "
-        "which T_min must exceed)",
+        "max |T_min - reference|, forced to 1 unless T_min exceeds the unbounded limit; "
+        + "; ".join(details),
     )
 
 
 def check_counterdiabatic_driving() -> CheckResult:
     """Linear sweep plus the counterdiabatic ``sigma_y/2`` amplitude reaches F = 1 for any T."""
-    delta, eps0, n = 1.0, 5.0, 2000
+    n = 2000
     tm = (np.arange(n) + 0.5) / n
-    eps = -eps0 + 2 * eps0 * tm
+    cases = ((1.0, 5.0, 1.0), (1.0, 5.0, 5.0), (0.6, 3.0, 1.0), (0.6, 3.0, 2.0))
     fids, opp = [], []
-    for total in (1.0, 5.0):
+    for delta, eps0, total in cases:
+        eps = -eps0 + 2 * eps0 * tm
         # fine steps, exact propagator and no bound: the term is exact for unclipped control
         env = _env(
-            horizon=n, dt=total / n, action_bound=1e3, y_control=True, method=dq.method.Expm()
+            horizon=n,
+            dt=total / n,
+            action_bound=1e3,
+            delta=delta,
+            epsilon0=eps0,
+            y_control=True,
+            method=dq.method.Expm(),
         )
         cd = counterdiabatic_amplitude(delta, eps, 2 * eps0 / total)
         for sign, out in ((1.0, fids), (-1.0, opp)):
             actions = jnp.asarray(np.stack([eps, sign * cd], axis=1))
             out.append(float(env.info(env.rollout(actions)[0])["fidelity"]))
+    labels = [f"(delta, eps0, T) = ({d:g}, {e:g}, {t:g})" for d, e, t in cases]
     return _res(
         "counterdiabatic_driving",
         "analytic",
-        max(abs(1.0 - f) for f in fids) if min(opp) < 0.95 else 1.0,
+        max(abs(1.0 - f) for f in fids) if max(opp) < 0.95 else 1.0,
         2e-4,
-        f"max (1 - F) for T = 1 and 5 over {n} steps: F = {fids[0]:.6f}, {fids[1]:.6f}; "
-        f"the opposite sign gives F = {opp[0]:.4f}, {opp[1]:.4f} (forced to 1 unless below 0.95)",
+        f"max (1 - F) over {n} steps: "
+        + ", ".join(f"{lab}: F = {f:.6f}" for lab, f in zip(labels, fids, strict=True))
+        + "; the opposite sign gives F = "
+        + ", ".join(f"{f:.4f}" for f in opp)
+        + " (forced to 1 unless all below 0.95)",
     )
 
 
 def check_dephasing_decay() -> CheckResult:
-    """At ``delta = 0``, ``eps = 0``, ``initial_angle = pi/2``: ``<sx> = -exp(-gamma_phi t)``."""
+    """At ``delta = 0``, ``eps = 0``: coherences decay as ``exp(-gamma_phi t)``, populations stay.
+
+    From ``|->`` (``initial_angle = pi/2``) ``<sx> = -exp(-gamma_phi t)``, from ``|+y>``
+    ``<sy> = exp(-gamma_phi t)``, both with ``P1 = 1/2``; from ``|0>`` ``P1 = 0`` throughout. A
+    ``sigma_x`` or ``sigma_y`` jump operator would move the populations of ``|0>``.
+    """
     g = 0.4
-    m = LandauZener(delta=0.0, gamma_phi=g, initial_angle=math.pi / 2)
     ts = jnp.linspace(0.0, 3.0, 7)
-    res = dq.mesolve(
-        m.drift(), m.jump_ops(), m.initial_state(), ts, method=TIGHT, progress_meter=False
+    decay = np.exp(-g * np.asarray(ts))
+    m = LandauZener(delta=0.0, gamma_phi=g, initial_angle=math.pi / 2)
+    plus_y = np.array([1.0, 1.0j]) / math.sqrt(2.0)
+    rho_y = dq.asqarray(jnp.asarray(np.outer(plus_y, plus_y.conj())))
+    starts = (
+        (m.initial_state(), "sx", -decay, 0.5),
+        (rho_y, "sy", decay, 0.5),
+        (LandauZener(delta=0.0, gamma_phi=g).initial_state(), "sz", np.ones_like(decay), 0.0),
     )
     obs = m.observables()
-    sx = np.asarray(dq.expect(obs["sx"], res.states).real)
-    p1 = np.asarray(dq.expect(obs["p1"], res.states).real)
-    err = max(np.max(np.abs(sx + np.exp(-g * np.asarray(ts)))), np.max(np.abs(p1 - 0.5)))
+    err = 0.0
+    for rho0, name, coherence, p1_ref in starts:
+        res = dq.mesolve(m.drift(), m.jump_ops(), rho0, ts, method=TIGHT, progress_meter=False)
+        value = np.asarray(dq.expect(obs[name], res.states).real)
+        p1 = np.asarray(dq.expect(obs["p1"], res.states).real)
+        err = max(err, np.max(np.abs(value - coherence)), np.max(np.abs(p1 - p1_ref)))
     return _res(
         "dephasing_decay",
         "open_system",
         err,
         1e-6,
-        "max(|<sx> + exp(-gamma_phi t)|, |P1 - 1/2|) at delta = 0, eps = 0",
+        "max deviation at delta = 0, eps = 0 from |->: <sx> = -exp(-gamma_phi t), P1 = 1/2; "
+        "from |+y>: <sy> = exp(-gamma_phi t), P1 = 1/2; from |0>: <sz> = 1, P1 = 0",
     )
 
 
@@ -345,6 +390,91 @@ def check_task_reference() -> CheckResult:
         1e-6,
         f"max(0.9997 - F_reference, 0), forced to 1 if the idle control scores above 0.5: "
         f"F_reference = {f_ref:.6f}, F_zero_action = {f_zero:.4f}",
+    )
+
+
+def check_observables() -> CheckResult:
+    """``sx``, ``sy``, ``sz``, ``p1`` on the six Bloch-axis states: +-1 on the matching axis."""
+    r = 1.0 / math.sqrt(2.0)
+    axes = {
+        "sx": (np.array([r, r]), np.array([r, -r])),
+        "sy": (np.array([r, 1j * r]), np.array([r, -1j * r])),
+        "sz": (np.array([1.0, 0.0]), np.array([0.0, 1.0])),
+    }
+    obs = {k: np.asarray(v.to_jax(), dtype=complex) for k, v in LandauZener().observables().items()}
+    err = 0.0
+    for axis, kets in axes.items():
+        for sign, ket in zip((1.0, -1.0), kets, strict=True):
+            for name in ("sx", "sy", "sz"):
+                ref = sign if name == axis else 0.0
+                err = max(err, abs(np.vdot(ket, obs[name] @ ket).real - ref))
+            # P1 = (1 - <sz>) / 2: 0 on |0>, 1 on |1>, 1/2 on the equator
+            p1_ref = (1.0 - sign) / 2.0 if axis == "sz" else 0.5
+            err = max(err, abs(np.vdot(ket, obs["p1"] @ ket).real - p1_ref))
+    return _res(
+        "observables",
+        "algebra",
+        err,
+        1e-6,
+        "max |<O> - reference| for O = sx, sy, sz, p1 on the +-x, +-y, +-z eigenstates "
+        "(+-1 on the matching axis, 0 off it, P1 = (1 - <sz>)/2)",
+    )
+
+
+def check_task_wiring() -> CheckResult:
+    """Non-default task kwargs reach the model, the endpoints, the env and the reference policy.
+
+    The initial state and the target must be the lowest eigenvectors at ``-epsilon0`` and
+    ``+epsilon0`` of ``H`` written out here in NumPy from the kwargs. A rollout with both
+    controls at twice the bound must equal ``exp(-i H T) psi_0`` with both controls at the bound
+    (clipping, ``dt``, number of steps). With ``epsilon0 != action_bound`` the reference is the
+    linear sweep at step midpoints, with a zero ``sigma_y`` column.
+    """
+    from qenvs.registry import registry
+
+    delta, eps0, horizon, dt, bound = 0.6, 3.0, 10, 0.3, 4.0
+    env = _env(
+        delta=delta,
+        epsilon0=eps0,
+        horizon=horizon,
+        dt=dt,
+        action_bound=bound,
+        y_control=True,
+        method=dq.method.Expm(),
+    )
+
+    def eigh(eps: float, y: float = 0.0):
+        return np.linalg.eigh(0.5 * np.array([[eps, delta - 1j * y], [delta + 1j * y, -eps]]))
+
+    def infid(state: dq.QArray, ket: np.ndarray) -> float:
+        psi = np.asarray(state.to_jax(), dtype=complex).reshape(-1)
+        return abs(1.0 - abs(np.vdot(ket, psi)) ** 2)
+
+    start, end = eigh(-eps0)[1][:, 0], eigh(eps0)[1][:, 0]
+    errs = {
+        "initial": infid(env.model.initial_state(), start),
+        "target": infid(env.target, end),
+    }
+    fields = (env.horizon, env.dt, env.action_bound, env.action_dim)
+    ref = np.asarray(registry["qubit/LandauZener-v0"].reference(env))
+    wired = fields == (horizon, dt, bound, 2) and ref.shape == (horizon, 2)
+    if wired:
+        w, v = eigh(bound, bound)
+        state, _ = env.rollout(jnp.full((horizon, 2), 2.0 * bound))
+        final = v @ (np.exp(-1j * w * horizon * dt) * (v.conj().T @ start))
+        errs["rollout"] = infid(state.qstate, final)
+        sweep = eps0 * (2.0 * (np.arange(horizon) + 0.5) / horizon - 1.0)
+        errs["reference"] = np.max(np.abs(ref - np.stack([sweep, 0.0 * sweep], axis=1)))
+    return _res(
+        "task_wiring",
+        "control",
+        max(errs.values()) if wired else 1.0,
+        1e-5,
+        f"delta={delta}, epsilon0={eps0:g}, horizon={horizon}, dt={dt}, action_bound={bound:g}, "
+        "y_control: max of 1 - F (initial state, target, clipped rollout) and |reference - "
+        "linear sweep|: "
+        + ", ".join(f"{k} {e:.1e}" for k, e in errs.items())
+        + f"; env (horizon, dt, action_bound, action_dim) = {fields}, forced to 1 if different",
     )
 
 
@@ -413,6 +543,8 @@ CHECKS: tuple[Callable[[], CheckResult], ...] = (
     check_density_matrix_constraints,
     check_solver_convergence,
     check_task_reference,
+    check_observables,
+    check_task_wiring,
     check_qutip_closed,
     check_qutip_dephased,
 )

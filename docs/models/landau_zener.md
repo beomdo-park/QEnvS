@@ -71,7 +71,9 @@ $\epsilon = +\epsilon_0$ (the target is stationary there). `reference(env)` rece
 environment, so it reads $\epsilon_0 = \delta / \tan(\mathrm{initial\_angle})$ from the nominal
 `env.model`. It needs $\delta > 0$, $\epsilon_0 = $ `action_bound` $\ge \delta$ and
 $T \ge T_\mathrm{min}$; otherwise it returns the linear sweep. With `y_control=True` it returns
-a second, zero column. On the default task it reaches $F = 0.999750$.
+a second, zero column. On the default task it reaches $F = 0.999750$. This is the ceiling of the
+`dt = 0.2` interval means of this pulse (0.999985 at `dt = 0.1`); only the continuous pulse
+reaches $F = 1$.
 
 ## Closed forms
 
@@ -80,10 +82,12 @@ a second, zero column. On the default task it reaches $F = 0.999750$.
 2. **Finite sweep.** The infinite-range formula does not describe a finite sweep, and the
    difference is not a solver error. At $v = 1$ the asymptotic value is 0.2079, and a sweep
    over $[-10, 10]$ gives 0.1880 (exact, parabolic cylinder functions of Vitanov and Garraway
-   1996). The finite-range error oscillates with the range and falls as $1/L$.
-3. **Limits.** $P \to 1$ for a sudden sweep, $P \to 0$ for a slow one.
+   1996). The finite-range error oscillates with the range $L$ and is not monotone; its envelope
+   falls as $1/L$, so the check bounds $L\,\lvert P_L - P_\mathrm{LZ}\rvert$.
+3. **Limits.** $P \to 1$ for a sudden sweep. A slow sweep that starts in the ground state follows
+   the instantaneous ground state adiabatically.
 4. **Static bias** from $\lvert 0\rangle$: $P_\mathrm{flip}(t) = \delta^2/W^2 \sin^2(W t/2)$.
-5. **Bounded minimum time** for $\epsilon_0 = B \ge \delta$ (Hegerfeldt 2013, Eqs. 23 and 24, in
+5. **Bounded minimum time** for $\epsilon_0 = B \ge \delta$ (Hegerfeldt 2013, in
    this notation): $+B$ for $t_1$, $0$ for $t_2$, $-B$ for $t_1$, with
    $t_1 = \frac{2}{\sqrt{B^2 + \delta^2}} \arcsin\sqrt{\frac{B^2 + \delta^2}{4 B^2}}$ and
    $t_2 = \frac{2}{\delta} \arctan\frac{B^2 - \delta^2}{\delta \sqrt{3 B^2 - \delta^2}}$.
@@ -119,25 +123,34 @@ finite-sweep reference sums the Maclaurin series of the Weber functions in multi
 | `lz_finite_sweep_exact` | $\epsilon = t$ over $[-10, 10]$: numeric vs exact $P = 0.187958$ | 1e-5 | 1.3e-7 | 7.0e-8 |
 | `lz_limits` | $\max(1 - P_\mathrm{stay}, 1 - F_\mathrm{adiabatic})$: sudden $v = 1000$, slow $v = 0.2$ from the ground state at $\epsilon = -5$ | 5e-3 | 4.2e-4 | 4.2e-4 |
 | `static_bias_rabi` | $\delta = 0.7$, $\epsilon = 1.1$: $P_1$ vs $\delta^2/W^2 \sin^2(Wt/2)$ over one period | 1e-6 | 8.7e-9 | 2.1e-7 |
-| `bounded_minimum_time` | $1 - F$ after $+B, 0, -B$ with $B = 5$ (a 10% shorter middle step gives $1 - F = 0.015$ and must fail) | 1e-5 | 2.2e-16 | 5.4e-7 |
-| `bounded_time_value` | $T_\mathrm{min} = 2.87301$ vs 2.8730, above the unbounded 2.74680 | 1e-4 | 6.3e-6 | 6.3e-6 |
-| `counterdiabatic_driving` | $T = 1$ and 5, 2000 steps, no bound: $\lvert 1 - F\rvert$ (opposite sign: $F = 0.8283$, 0.6394) | 2e-4 | 6.7e-14 | 3.9e-5 |
-| `dephasing_decay` | $\delta = 0$, $\epsilon = 0$, $a = \pi/2$: $\langle\sigma_x\rangle = -e^{-\gamma_\phi t}$, $P_1 = 1/2$ | 1e-6 | 3.1e-8 | 6.0e-8 |
+| `bounded_minimum_time` | $\lvert 1 - F\rvert$ after $+B, 0, -B$ at $(\delta, B) = (1, 5), (0.6, 3), (1, 1)$; a 10% shorter middle step gives $1 - F = 0.015$ at the first two and must fail | 1e-5 | 2.2e-16 | 5.4e-7 |
+| `bounded_time_value` | $T_\mathrm{min} = 2.87301$ vs 2.8730 at $(1, 5)$ and 4.78834 vs 4.78834 at $(0.6, 3)$, above the unbounded 2.74680 and 4.57800 | 1e-4 | 6.3e-6 | 6.3e-6 |
+| `counterdiabatic_driving` | $(\delta, \epsilon_0) = (1, 5)$ at $T = 1, 5$ and $(0.6, 3)$ at $T = 1, 2$, 2000 steps, no bound: $\lvert 1 - F\rvert$ (opposite sign: $F = 0.8283$, 0.6394, 0.8435, 0.8180) | 2e-4 | 6.7e-14 | 7.2e-5 |
+| `dephasing_decay` | $\delta = 0$, $\epsilon = 0$: from $\lvert -\rangle$ $\langle\sigma_x\rangle = -e^{-\gamma_\phi t}$, from $\lvert +y\rangle$ $\langle\sigma_y\rangle = e^{-\gamma_\phi t}$, $P_1 = 1/2$ in both; from $\lvert 0\rangle$ $P_1 = 0$ | 1e-6 | 3.1e-8 | 8.9e-8 |
 | `density_matrix_constraints` | open, random bias and $\sigma_y$ controls, 15 steps: hermiticity, $\lvert\mathrm{tr}\rho - 1\rvert$, negativity | 1e-6 | 0 | 0 |
 | `solver_convergence` | open random rollout: adaptive `Tsit5` vs exact `Expm`, $\max\lvert\Delta\rho\rvert$ | 1e-5 | 7.1e-7 | 9.0e-7 |
 | `task_reference` | default task: $\max(0.9997 - F_\mathrm{reference}, 0)$, forced to 1 if the idle control scores above 0.5 ($F_\mathrm{reference} = 0.999750$, idle 0.3829) | 1e-6 | 0 | 0 |
+| `observables` | `sx`, `sy`, `sz`, `p1` on the $\pm x$, $\pm y$, $\pm z$ eigenstates: $\pm 1$ on the matching axis, 0 off it, $P_1 = (1 - \langle\sigma_z\rangle)/2$ | 1e-6 | 2.2e-16 | 2.2e-16 |
+| `task_wiring` | task built with `delta=0.6, epsilon0=3, horizon=10, dt=0.3, action_bound=4, y_control=True`: initial state and target vs eigenvectors, a clipped rollout vs the closed-form propagator ($1 - F$), the fallback reference vs the linear sweep | 1e-5 | 6.7e-16 | 2.5e-6 |
 | `qutip_closed` | 10 random bias and $\sigma_y$ steps, `dt = 0.3`, $\delta = 0.8$: $\max\lvert\rho_\mathrm{qenvs} - \rho_\mathrm{qutip}\rvert$ vs QuTiP 5 `mesolve` | 1e-5 | 3.3e-8 | 2.5e-7 |
 | `qutip_dephased` | same with $\gamma_\phi = 0.3$ | 1e-5 | 1.8e-8 | 1.9e-7 |
 
-Without QuTiP the two cross-checks are reported as skipped.
+Without QuTiP the two cross-checks are reported as skipped. They test the solver
+and the plumbing (actions, step order, operators): the QuTiP Hamiltonian is written in the same
+convention as the model, so the convention itself is anchored by the analytic checks.
 
-Why these checks discriminate: `tests/test_landau_zener.py` replaces the model by six mutants
-and requires each to break at least one check. A sign flip of the counterdiabatic control
-breaks `counterdiabatic_driving` and both QuTiP checks; a missing factor 1/2 in the gap, in the
-bias control or in the $\sigma_y$ control breaks the sweep, bounded-pulse, counterdiabatic and
-QuTiP checks (the $\sigma_y$ factor only the last two groups); swapping the basis states (the
-sign of the bias operator or the two components of the initial state) breaks the bounded-pulse,
-counterdiabatic, reference and QuTiP checks.
+The reference 4.78834 (and 2.87301 again) comes from minimising $a + b + c$ over the pulses $+B$ for
+$a$, $0$ for $b$, $-B$ for $c$ that transfer the state exactly, with an SU(2) propagator written
+separately from QEnvS. It confirms the minimum within this pulse family; optimality over all
+bounded controls is the result of Hegerfeldt.
+
+Why these checks discriminate: `tests/test_landau_zener.py` applies 24 single-edit mutants
+and requires each to break at least one check. They cover the signs, factors 1/2 and basis order of
+the operators (caught by the sweep, bounded-pulse, counterdiabatic and QuTiP checks), the jump
+operator (`dephasing_decay`, `qutip_dephased`), the observables (`observables`,
+`dephasing_decay`), the $\delta$ factors of the closed forms, which $\delta = 1$ cannot see
+(`counterdiabatic_driving`, `bounded_minimum_time`, `bounded_time_value`), and the forwarding of
+the task kwargs and the fallback reference (`task_wiring`).
 
 ## References
 

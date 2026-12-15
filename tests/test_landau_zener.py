@@ -1,5 +1,6 @@
 """LandauZener model, its physics checks and task API (qubit/LandauZener-v0)."""
 
+import dataclasses
 import math
 
 import dynamiqs as dq
@@ -11,7 +12,9 @@ import pytest
 import qenvs
 from qenvs.distributions import TruncatedNormal
 from qenvs.models import LandauZener
+from qenvs.models import landau_zener as model_module
 from qenvs.models.landau_zener import bounded_pulse_times, counterdiabatic_amplitude
+from qenvs.tasks import landau_zener as task_module
 from qenvs.validation import landau_zener as validation
 from qenvs.wrappers.randomization import ParameterRandomization
 
@@ -82,6 +85,7 @@ def test_randomisable_parameters():
     m = LandauZener()
     assert set(m.parameter_specs()) == {"delta"}
     assert m.parameter_specs()["delta"].support == (0.0, math.inf)
+    assert m.parameter_specs()["delta"].w_ref == 0.05
     m.check_parameters(delta=0.0)
     with pytest.raises(ValueError, match="support"):
         m.check_parameters(delta=-0.1)
@@ -162,21 +166,28 @@ def test_closed_forms():
     assert 2 * t1 + t2 == pytest.approx(2.8730, abs=5e-5)
     with pytest.raises(ValueError, match="bounded pulse"):
         bounded_pulse_times(2.0, 1.0)
+    # B = delta is allowed and has no middle step; the pulse +B, -B then transfers exactly
+    t1, t2 = bounded_pulse_times(1.0, 1.0)
+    assert t2 == 0.0
+    m = LandauZener(initial_angle=math.atan2(1.0, 1.0))
+    final = validation._bang_off_bang(m, 1.0, t1, t2)
+    assert validation._target_overlap(m, final, 1.0) == pytest.approx(1.0, abs=1e-6)
     assert counterdiabatic_amplitude(1.0, 0.0, 10.0) == pytest.approx(-10.0)
 
 
 # ------------------------------------------------------------- mutation tests
-def _broken_checks():
-    """Names of the checks that fail (or raise) under the current, possibly mutated, model."""
+def _broken_checks(checks=validation.CHECKS):
+    """Names of the checks that fail (or raise) under the current, possibly mutated, code."""
     broken = []
-    for check in validation.CHECKS:
+    for check in checks:
+        name = check.__name__.removeprefix("check_")
         try:
             r = check()
-        except Exception as e:  # a mutant may break a check by raising
-            broken.append(f"{check.__name__}: {type(e).__name__}")
+        except Exception:  # a mutant may break a check by raising
+            broken.append(name)
             continue
         if not r.passed and not r.skipped:
-            broken.append(r.name)
+            broken.append(name)
     return broken
 
 
@@ -192,13 +203,183 @@ def _swapped_initial_state(self):
     return ket.todm() if self.is_open else ket
 
 
+def _jump(rate_factor, op):
+    """Mutant jump operators: ``sqrt(rate_factor gamma_phi) op``, none for the closed model."""
+    return lambda self: [jnp.sqrt(rate_factor * self.gamma_phi) * op] if self.gamma_phi > 0 else []
+
+
+def _observables(**edit):
+    """Mutant observables: the correct operators with the given entries replaced."""
+    right = {"p1": dq.basis(2, 1).todm(), "sx": dq.sigmax(), "sy": dq.sigmay(), "sz": dq.sigmaz()}
+    return lambda self: {**right, **edit}
+
+
+def _model(method, impl):
+    """Mutant that replaces a method of the model class."""
+    return lambda mp: mp.setattr(LandauZener, method, impl)
+
+
+def _function(name, impl):
+    """Mutant of a module-level closed form, replaced wherever it is imported."""
+
+    def apply(mp):
+        for module in (model_module, validation, task_module):
+            if hasattr(module, name):
+                mp.setattr(module, name, impl)
+
+    return apply
+
+
+def _factory(edit):
+    """Mutant of the task factory: ``edit(kw)`` rewrites the kwargs, or returns a function that
+    rewrites the built env given ``epsilon0``."""
+
+    def factory(**kw):
+        eps0 = float(kw.get("epsilon0", 5.0))
+        post = edit(kw)
+        env = task_module._landau_zener(**kw)
+        return post(env, eps0) if post else env
+
+    return lambda mp: mp.setitem(
+        qenvs.registry, ID, dataclasses.replace(qenvs.registry[ID], factory=factory)
+    )
+
+
+def _drop(name):
+    """Factory edit: the kwarg ``name`` never reaches the factory."""
+
+    def edit(kw):
+        kw.pop(name, None)
+
+    return edit
+
+
+def _replace(fn):
+    """Factory edit: ``fn(env, epsilon0)`` rewrites the built env."""
+    return lambda kw: fn
+
+
+def _reference(policy):
+    """Mutant that replaces the reference policy of the task."""
+    return lambda mp: mp.setitem(
+        qenvs.registry, ID, dataclasses.replace(qenvs.registry[ID], reference=policy)
+    )
+
+
+def _left_sampled_sweep(env):
+    """``time_optimal_sweep`` whose fallback sweep is sampled at step starts, not midpoints."""
+    ref = task_module.time_optimal_sweep(env)
+    eps0 = float(env.model.delta) / math.tan(float(env.model.initial_angle))
+    if math.isclose(eps0, env.action_bound, rel_tol=1e-6):
+        return ref  # the time-optimal pulse, not the fallback
+    return ref.at[:, 0].add(-eps0 / env.horizon)
+
+
+def _pulse_times(asin_arg, atan_arg):
+    """``bounded_pulse_times`` with mutated arcsin and arctan arguments."""
+
+    def times(delta, bound):
+        if not 0.0 < delta <= bound:
+            raise ValueError("the bounded pulse needs 0 < delta <= bound")
+        w = math.sqrt(bound**2 + delta**2)
+        t1 = 2.0 / w * math.asin(math.sqrt(asin_arg(delta, bound, w)))
+        t2 = (2.0 / delta) * math.atan(atan_arg(delta, bound))
+        return t1, t2
+
+    return times
+
+
+def _strict_guard(delta, bound):
+    if not 0.0 < delta < bound:
+        raise ValueError("the bounded pulse needs 0 < delta < bound")
+    return bounded_pulse_times(delta, bound)
+
+
+def _asin_arg(d, b, w):
+    return w**2 / (4.0 * b**2)
+
+
+def _atan_arg(d, b):
+    return (b**2 - d**2) / (d * math.sqrt(3 * b**2 - d**2))
+
+
+_HALF_SZ, _HALF_SY = 0.5 * dq.sigmaz(), 0.5 * dq.sigmay()
+
 MUTANTS = {
-    "counterdiabatic_sign": ("controls", _controls(0.5 * dq.sigmaz(), -0.5 * dq.sigmay())),
-    "missing_half_gap": ("drift", lambda self: self.delta * dq.sigmax()),
-    "missing_half_bias": ("controls", _controls(dq.sigmaz(), 0.5 * dq.sigmay())),
-    "missing_half_counterdiabatic": ("controls", _controls(0.5 * dq.sigmaz(), dq.sigmay())),
-    "swapped_bias_sign": ("controls", _controls(-0.5 * dq.sigmaz(), 0.5 * dq.sigmay())),
-    "swapped_initial_state": ("initial_state", _swapped_initial_state),
+    # model operators and initial state
+    "counterdiabatic_sign": _model("controls", _controls(_HALF_SZ, -_HALF_SY)),
+    "missing_half_gap": _model("drift", lambda self: self.delta * dq.sigmax()),
+    "missing_half_bias": _model("controls", _controls(dq.sigmaz(), _HALF_SY)),
+    "missing_half_counterdiabatic": _model("controls", _controls(_HALF_SZ, dq.sigmay())),
+    "swapped_bias_sign": _model("controls", _controls(-_HALF_SZ, _HALF_SY)),
+    "swapped_initial_state": _model("initial_state", _swapped_initial_state),
+    # dephasing operator
+    "jump_sigma_y": _model("jump_ops", _jump(0.5, dq.sigmay())),
+    "jump_rate_doubled": _model("jump_ops", _jump(1.0, dq.sigmaz())),
+    # observables
+    "sy_is_sigma_x": _model("observables", _observables(sy=dq.sigmax())),
+    "sz_flipped": _model("observables", _observables(sz=-dq.sigmaz())),
+    # closed forms whose delta dependence is invisible at delta = 1
+    "counterdiabatic_without_delta": _function(
+        "counterdiabatic_amplitude", lambda delta, eps, rate: -rate / (delta**2 + eps**2)
+    ),
+    "counterdiabatic_delta_not_squared": _function(
+        "counterdiabatic_amplitude", lambda delta, eps, rate: -delta * rate / (delta + eps**2)
+    ),
+    "pulse_t2_without_delta": _function(
+        "bounded_pulse_times",
+        _pulse_times(_asin_arg, lambda d, b: (b**2 - d**2) / math.sqrt(3 * b**2 - d**2)),
+    ),
+    "pulse_asin_extra_delta_squared": _function(
+        "bounded_pulse_times",
+        _pulse_times(lambda d, b, w: w**2 / (4.0 * b**2 + d**2), _atan_arg),
+    ),
+    "pulse_guard_strict": _function("bounded_pulse_times", _strict_guard),
+    # task factory wiring at non-default kwargs
+    "target_from_default_delta": _factory(
+        _replace(
+            lambda env, eps0: dataclasses.replace(env, target=LandauZener().ground_state(eps0))
+        )
+    ),
+    "target_at_eps_5": _factory(
+        _replace(lambda env, eps0: dataclasses.replace(env, target=env.model.ground_state(5.0)))
+    ),
+    "epsilon0_dropped": _factory(_drop("epsilon0")),
+    "initial_angle_default_delta": _factory(
+        _replace(
+            lambda env, eps0: dataclasses.replace(
+                env, model=dataclasses.replace(env.model, initial_angle=math.atan2(1.0, eps0))
+            )
+        )
+    ),
+    "horizon_forced_25": _factory(_replace(lambda env, eps0: dataclasses.replace(env, horizon=25))),
+    "dt_dropped": _factory(_drop("dt")),
+    "action_bound_dropped": _factory(_drop("action_bound")),
+    # reference policy
+    "reference_sweep_left_sampled": _reference(_left_sampled_sweep),
+    "reference_without_y_column": _reference(
+        lambda env: task_module.time_optimal_sweep(env)[:, :1]
+    ),
+}
+
+
+# checks that must fail for each mutant; the task_wiring mutants are the ones not listed
+KILLED_BY = {
+    "counterdiabatic_sign": ("counterdiabatic_driving",),
+    "missing_half_gap": ("static_bias_rabi", "lz_finite_sweep_exact"),
+    "missing_half_bias": ("static_bias_rabi", "lz_finite_sweep_exact"),
+    "missing_half_counterdiabatic": ("counterdiabatic_driving",),
+    "swapped_bias_sign": ("bounded_minimum_time",),
+    "swapped_initial_state": ("static_bias_rabi",),
+    "jump_sigma_y": ("dephasing_decay",),
+    "jump_rate_doubled": ("dephasing_decay",),
+    "sy_is_sigma_x": ("observables", "dephasing_decay"),
+    "sz_flipped": ("observables",),
+    "counterdiabatic_without_delta": ("counterdiabatic_driving",),
+    "counterdiabatic_delta_not_squared": ("counterdiabatic_driving",),
+    "pulse_t2_without_delta": ("bounded_minimum_time", "bounded_time_value"),
+    "pulse_asin_extra_delta_squared": ("bounded_time_value",),
+    "pulse_guard_strict": ("bounded_minimum_time",),
 }
 
 
@@ -207,8 +388,7 @@ def test_unmutated_model_breaks_no_check():
 
 
 @pytest.mark.parametrize("name", sorted(MUTANTS))
-def test_mutant_breaks_at_least_one_check(name, monkeypatch):
-    method, impl = MUTANTS[name]
-    monkeypatch.setattr(LandauZener, method, impl)
-    broken = _broken_checks()
-    assert broken, f"mutant {name} passed every check"
+def test_mutant_breaks_its_checks(name, monkeypatch):
+    MUTANTS[name](monkeypatch)
+    expected = KILLED_BY.get(name, ("task_wiring",))
+    assert _broken_checks([getattr(validation, f"check_{c}") for c in expected]) == list(expected)
