@@ -221,9 +221,14 @@ defined simulation model, not a claim about the order in which every device prod
 ## Finite resolution
 
 ```python
+import jax.numpy as jnp
+import qenvs
+from qenvs.distributions import Normal
 from qenvs.wrappers import ControlErrors, FiniteResolution, quantize
 
-env = FiniteResolution(ControlErrors(task, step_noise=Normal(0.01)), bits=4)
+task = qenvs.make("transmon/XGate-v0")
+qenv = FiniteResolution(ControlErrors(task, step_noise=Normal(0.01)), bits=4)
+pulse = jnp.full((task.horizon, task.action_dim), 0.1)  # a commanded waveform
 levels = quantize(pulse, bits=4, bound=task.action_bound)  # what the converter plays
 ```
 
