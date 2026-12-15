@@ -224,7 +224,7 @@ defined simulation model, not a claim about the order in which every device prod
 from qenvs.wrappers import ControlErrors, FiniteResolution, quantize
 
 env = FiniteResolution(ControlErrors(task, step_noise=Normal(0.01)), bits=4)
-levels = quantize(pulse, bits=4, bound=task.action_bound)   # what the converter plays
+levels = quantize(pulse, bits=4, bound=task.action_bound)  # what the converter plays
 ```
 
 A waveform generator plays a finite set of levels. With `n = 2^(bits-1) - 1`, the action is clipped
