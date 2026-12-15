@@ -33,6 +33,7 @@ qenvs = "qenvs.cli:main"
 
 [project.optional-dependencies]
 gym = ["gymnasium>=1.0"]
+mcp = ["mcp>=2.3,<3"]
 dev = [
     "qenvs[gym]",
     "pytest>=8.2",

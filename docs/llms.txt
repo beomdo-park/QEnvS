@@ -37,6 +37,7 @@ Added in 0.3.2 (`pip install 'qenvs>=0.3.2'`): explicit battery subsystems, endp
 ## Agent interface
 
 - CLI: `qenvs list --json`, `qenvs info <task> --json`, `qenvs run <task> --policy pi-pulse --json`, `qenvs validate --json`, `qenvs doctor --json`
+- [Lab sessions](https://beomdo-park.github.io/QEnvS/guides/lab/): `qenvs mcp --lab DIR` (MCP server, extra `qenvs[mcp]`) and `qenvs lab view DIR` share one recorded experiment between a person and an agent; hypotheses are decided from stored runs
 - [AGENTS.md](https://github.com/beomdo-park/QEnvS/blob/main/AGENTS.md): repository conventions for coding agents
 
 ## Source

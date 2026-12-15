@@ -9,6 +9,9 @@ Designed to be read by humans and by coding agents alike::
     qenvs validate --model package.module:attr --json
     qenvs validate --model package.module:attr --reference package.module:ref_attr
     qenvs doctor --json
+    qenvs lab new DIR --task transmon/XGate-v0     # shared experiment session
+    qenvs lab view DIR                              # browser view on 127.0.0.1:8795
+    qenvs mcp --lab DIR --view 8795                 # MCP server for an AI agent
 
 Errors are reported as ``{"error": {"code": ..., "message": ...}}`` with exit code 1
 when ``--json`` is given.
@@ -17,9 +20,11 @@ when ``--json`` is given.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from qenvs import toolkit
 
@@ -121,6 +126,45 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if out["ok"] else 1
 
 
+def cmd_lab(args: argparse.Namespace) -> int:
+    """Create a lab session or serve its local view."""
+    from qenvs.lab import Lab
+    from qenvs.lab.view import serve
+
+    if args.action == "new":
+        lab = Lab.create(args.dir, args.task, _parse_kv(args.set))
+        _emit(lab.status(), args.json, f"created {args.dir} ({args.task})")
+        return 0
+    lab = Lab.open(args.dir)
+    sys.stderr.write(f"lab view of {args.dir} on http://127.0.0.1:{args.port}/ (Ctrl+C stops)\n")
+    with contextlib.suppress(KeyboardInterrupt):
+        serve(lab, args.port)
+    return 0
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    """Serve a lab session to an MCP client over stdio (needs the mcp extra)."""
+    try:
+        from qenvs.lab.mcp_server import build_server
+    except ImportError as e:  # pragma: no cover - exercised without the extra
+        msg = "the MCP server needs the mcp extra: pip install 'qenvs[mcp]'"
+        raise ValueError(msg) from e
+    from qenvs.lab import Lab
+    from qenvs.lab.view import serve
+
+    lab = Lab.open(args.lab) if (Path(args.lab) / "state.json").exists() else Lab.create(args.lab)
+    if args.view:
+        serve(lab, args.view, background=True)
+        sys.stderr.write(f"lab view on http://127.0.0.1:{args.view}/\n")
+    try:
+        server = build_server(lab)
+    except ImportError as e:
+        msg = "the MCP server needs the mcp extra: pip install 'qenvs[mcp]'"
+        raise ValueError(msg) from e
+    server.run("stdio")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the argument parser."""
     from qenvs import __version__
@@ -172,6 +216,20 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("doctor", help="check installation, backend and optional extras")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_doctor)
+
+    s = sub.add_parser("lab", help="shared experiment session for a person and an AI agent")
+    s.add_argument("action", choices=("new", "view"))
+    s.add_argument("dir", help="session directory")
+    s.add_argument("--task", default="transmon/XGate-v0", help="with new: registered task id")
+    s.add_argument("--set", action="append", metavar="KEY=VALUE", help="with new: task kwargs")
+    s.add_argument("--port", type=int, default=8795, help="with view: port on 127.0.0.1")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_lab)
+
+    s = sub.add_parser("mcp", help="MCP server (stdio) for a lab session; needs qenvs[mcp]")
+    s.add_argument("--lab", default="qenvs-lab", help="session directory, created if missing")
+    s.add_argument("--view", type=int, metavar="PORT", help="also serve the browser view")
+    s.set_defaults(func=cmd_mcp)
     return p
 
 

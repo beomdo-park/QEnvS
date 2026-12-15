@@ -5,6 +5,14 @@ suffix (`-vN`); a released task is never changed in place.
 
 ## [Unreleased]
 
+### Added
+
+- Lab sessions (`qenvs.lab`): a recorded experiment shared by a person and an AI agent, with
+  runs checked against a second solver, sweeps, gradient optimisation, exact parameter
+  sensitivities and hypotheses whose verdicts are computed from stored runs. `qenvs mcp --lab
+  DIR` serves it to MCP clients (optional extra `qenvs[mcp]`); `qenvs lab new|view` creates a
+  session and serves a local page on 127.0.0.1. Design: `docs/design/interactive-lab.md`.
+
 ### Changed
 
 - CI: a ci or docs run that a GitHub outage fails without any failed step (jobs never

@@ -56,6 +56,7 @@ nav:
       - Pulses for hardware toolchains: guides/pulses.md
       - "Uncertainty: randomised parameters, control errors": guides/uncertainty.md
       - Observation modes, finite shots, robust evaluation: guides/observation-and-evaluation.md
+      - Experiment with an AI agent: guides/lab.md
   - Models:
       - Transmon gates (X, SX): models/transmon.md
       - Cross-resonance gate (two transmons): models/cross_resonance.md

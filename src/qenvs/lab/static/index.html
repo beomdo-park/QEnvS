@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QEnvS Lab</title>
+<style>
+:root{--bg:#E9ECF5;--panel:#F8F9FC;--ink:#1D2244;--soft:#62688F;--indigo:#2F3B8F;--line:#CBD0E4;--amber:#D98608;--agent:#7A3FB0;--human:#1F6E8C;--ok:#1F7A55;--bad:#B23A3A}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1240px;margin:0 auto;padding:16px}
+header{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+h1{font-size:1.3rem;margin:0}
+header span{color:var(--soft);font-size:.9rem}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.9fr);gap:12px;align-items:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.card h2{font-size:.92rem;margin:0 0 8px;color:var(--soft);font-weight:600}
+label{display:flex;justify-content:space-between;gap:8px;font-size:.88rem;margin:3px 0}
+input,select{font:inherit;font-size:.88rem;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);width:9.5em}
+button{font:inherit;font-size:.86rem;padding:5px 11px;border-radius:8px;border:1.5px solid var(--indigo);background:#fff;color:var(--indigo);cursor:pointer}
+button.main{background:var(--indigo);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--amber);outline-offset:1px}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center}
+svg{width:100%;height:auto;display:block}
+#pulse{touch-action:none;cursor:crosshair}
+.big{font-size:1.6rem;font-weight:700}
+.muted{color:var(--soft);font-size:.84rem}
+.pass{color:var(--ok)}.fail{color:var(--bad)}
+.ev{border-left:3px solid var(--line);padding:3px 0 3px 8px;margin:6px 0;font-size:.86rem}
+.ev.agent{border-color:var(--agent)}.ev.human{border-color:var(--human)}
+.who{font-weight:700;font-size:.78rem}.agent .who{color:var(--agent)}.human .who{color:var(--human)}
+.ev a,.h a{color:var(--indigo);cursor:pointer;text-decoration:underline}
+.h{border:1px solid var(--line);border-radius:10px;padding:8px;margin:6px 0;background:#fff;font-size:.88rem}
+.tag{display:inline-block;font-size:.76rem;font-weight:700;border-radius:999px;padding:0 8px;margin-right:6px;background:#E3E6F2}
+.tag.supported{background:#D6F0E2;color:var(--ok)}.tag.refuted{background:#F6DADA;color:var(--bad)}.tag.disputed{background:#FCEBC8;color:#8A5600}
+#timeline{max-height:620px;overflow:auto}
+.err{color:var(--bad);font-size:.86rem;min-height:1.2em}
+@media (max-width:1000px){.grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>QEnvS Lab</h1><span id="sub"></span></header>
+<div class="grid">
+<section>
+ <div class="card"><h2>System</h2><div id="system"></div>
+  <div class="row"><button id="apply">Apply changes</button></div></div>
+ <div class="card"><h2>Pulse (drag to edit; release saves)</h2><svg id="pulse" viewBox="0 0 520 240"></svg>
+  <div class="row"><button class="main" id="run">Run</button><button id="sens">Sensitivity</button>
+   <button id="ref">Reference pulse</button>
+   <label style="width:auto">steps <input id="steps" type="number" value="200" style="width:5em"></label><button id="opt">Optimize</button></div>
+  <div class="row"><select id="sp"></select><input id="s0" type="number" step="any" placeholder="from" style="width:6em"><input id="s1" type="number" step="any" placeholder="to" style="width:6em"><input id="sn" type="number" value="11" style="width:4em"><button id="sweep">Sweep</button></div>
+  <div class="err" id="err" role="alert"></div></div>
+</section>
+<section>
+ <div class="card"><h2>Latest run</h2><div id="runhead"></div><svg id="runplot" viewBox="0 0 520 230"></svg></div>
+ <div class="card"><h2>Latest sweep</h2><div id="sweephead" class="muted">No sweep yet.</div><svg id="sweepplot" viewBox="0 0 520 230"></svg></div>
+ <div class="card"><h2>Sensitivity</h2><div id="sensout" class="muted">Not computed yet.</div></div>
+</section>
+<section>
+ <div class="card"><h2>Hypotheses</h2><div id="hyps"></div>
+  <details><summary class="muted">New hypothesis</summary>
+   <label>Statement <input id="hs" style="width:14em"></label>
+   <label>Metric <input id="hm" value="leakage"></label>
+   <label>Relation <select id="hr"><option>&lt;</option><option>&lt;=</option><option>&gt;</option><option>&gt;=</option><option value="increasing">trend: increasing</option><option value="decreasing">trend: decreasing</option></select></label>
+   <label>Value or run id <input id="hv" placeholder="1e-4 or r0003"></label>
+   <div class="row"><button id="hadd">Add</button></div></details></div>
+ <div class="card"><h2>Journal</h2>
+  <div class="row"><input id="note" placeholder="Note or question for the agent" style="flex:1;width:auto"><button id="noteb">Post</button></div>
+  <div id="timeline"></div></div>
+</section>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);let S=null,rev=-1,lastRun=null,lastSweep=null,lastSens=null,P=null,busy=false;
+const COLORS=['#2F3B8F','#D98608','#1F7A55','#B23A3A','#7A3FB0'];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=v=>typeof v!=='number'?v:(Math.abs(v)>=1e-3&&Math.abs(v)<1e4?v.toPrecision(6):v.toExponential(3));
+async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+async function op(name,args={}){if(busy)return;busy=true;$('err').textContent=name==='optimize'||name==='sweep'?'Computing...':'';
+ try{await api('/api/op',{op:name,args});$('err').textContent=''}catch(e){$('err').textContent=e.message}finally{busy=false;poll(true)}}
+function chart(svg,xs,series,{logy=false,xlabel='',ylabel=''}={}){const W=520,H=230,L=52,R=10,T=10,B=34;let all=series.flatMap(s=>s.ys).filter(v=>isFinite(v)&&(!logy||v>0));
+ if(!all.length){svg.innerHTML='';return}let lo=Math.min(...all),hi=Math.max(...all);if(logy){lo=Math.log10(lo);hi=Math.log10(hi)}if(hi-lo<1e-12){hi+=.5;lo-=.5}
+ const x0=Math.min(...xs),x1=Math.max(...xs)||1,X=x=>L+(x-x0)/((x1-x0)||1)*(W-L-R),Y=v=>T+(1-((logy?Math.log10(Math.max(v,1e-300)):v)-lo)/(hi-lo))*(H-T-B);
+ let g=`<line x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}" stroke="#9AA0C3"/><line x1="${L}" x2="${L}" y1="${T}" y2="${H-B}" stroke="#9AA0C3"/>`;
+ for(let k=0;k<=3;k++){const v=lo+(hi-lo)*k/3,y=T+(1-k/3)*(H-T-B);g+=`<text x="${L-4}" y="${y+4}" text-anchor="end" font-size="11" fill="#62688F">${logy?'1e'+v.toFixed(1):fmt(+v.toPrecision(3))}</text>`}
+ g+=`<text x="${W-R}" y="${H-6}" text-anchor="end" font-size="11" fill="#62688F">${esc(xlabel)} ${fmt(x0)} to ${fmt(x1)}</text>`;
+ series.forEach((s,i)=>{const pts=xs.map((x,k)=>`${X(x).toFixed(1)},${Y(s.ys[k]).toFixed(1)}`).join(' ');g+=`<polyline points="${pts}" fill="none" stroke="${s.color||COLORS[i]}" stroke-width="2"/>`;
+  g+=`<text x="${L+6+i*78}" y="${T+12}" font-size="12" fill="${s.color||COLORS[i]}">${esc(s.name)}</text>`});svg.innerHTML=g}
+function drawPulse(){const W=520,H=240,L=46,T=8,ch=P[0].length,rowH=(H-T)/ch,n=P.length,bw=(W-L-6)/n,b=S.control.action_bound;let g='';
+ for(let c=0;c<ch;c++){const y0=T+c*rowH,yz=y0+rowH/2,Y=v=>yz-v/b*(rowH/2-6);
+  g+=`<line x1="${L}" x2="${W-6}" y1="${yz}" y2="${yz}" stroke="#9AA0C3"/><text x="${L-6}" y="${yz+4}" text-anchor="end" font-size="11" fill="#62688F">u${c}</text><text x="${L-6}" y="${y0+12}" text-anchor="end" font-size="10" fill="#9AA0C3">${fmt(+b.toPrecision(3))}</text>`;
+  P.forEach((r,k)=>{const y=Y(r[c]);g+=`<rect x="${L+k*bw+1}" width="${Math.max(1,bw-2)}" y="${Math.min(y,yz)}" height="${Math.max(1,Math.abs(y-yz))}" fill="${COLORS[c]}"/>`})}
+ $('pulse').innerHTML=g}
+let drag=null;
+function pulseAt(e){const r=$('pulse').getBoundingClientRect(),x=(e.clientX-r.left)/r.width*520,y=(e.clientY-r.top)/r.height*240,ch=P[0].length,rowH=232/ch,n=P.length,bw=(520-52)/n;
+ const k=Math.floor((x-46)/bw),c=drag?drag.c:Math.min(ch-1,Math.max(0,Math.floor((y-8)/rowH)));if(k<0||k>=n)return;
+ const yz=8+c*rowH+rowH/2,b=S.control.action_bound,v=Math.max(-b,Math.min(b,-(y-yz)/(rowH/2-6)*b));
+ const a=drag&&drag.k!==null?drag.k:k;for(let i=Math.min(a,k);i<=Math.max(a,k);i++)P[i][c]=v;drag={c,k};drawPulse()}
+$('pulse').onpointerdown=e=>{drag={c:null,k:null};drag=null;pulseAt(e);$('pulse').setPointerCapture(e.pointerId)};
+$('pulse').onpointermove=e=>{if(drag)pulseAt(e)};
+$('pulse').onpointerup=()=>{if(drag){drag=null;op('set_pulse',{shape:'samples',samples:P,why:'edited in the view'})}};
+function renderSystem(){const kw=S.kwargs,help=S.kwarg_help;let h=`<div class="muted" style="margin-bottom:6px">${esc(S.task)}</div>`;
+ for(const k of Object.keys(help)){if(k==='method')continue;const v=k in kw?kw[k]:'';h+=`<label title="${esc(help[k])}">${esc(k)} <input data-k="${esc(k)}" value="${v===null?'null':esc(v)}" placeholder="default"></label>`}
+ $('system').innerHTML=h;$('sp').innerHTML=['amplitude_scale',...Object.keys(help).filter(k=>!['method','horizon'].includes(k))].map(k=>`<option>${esc(k)}</option>`).join('')}
+$('apply').onclick=()=>{const kw={};document.querySelectorAll('#system input').forEach(i=>{if(i.value==='')return;let v=i.value;try{v=JSON.parse(v)}catch{};kw[i.dataset.k]=v});op('configure',{kwargs:kw,replace:true,why:'edited in the view'})};
+$('run').onclick=()=>op('run',{label:'from view'});$('sens').onclick=()=>op('sensitivity');$('ref').onclick=()=>op('set_pulse',{shape:'reference'});
+$('opt').onclick=()=>op('optimize',{steps:+$('steps').value});
+$('sweep').onclick=()=>{const a=+$('s0').value,b=+$('s1').value,n=Math.max(2,Math.min(41,+$('sn').value));op('sweep',{parameter:$('sp').value,values:Array.from({length:n},(_,i)=>a+(b-a)*i/(n-1))})};
+$('noteb').onclick=()=>{if($('note').value.trim()){op('note',{text:$('note').value});$('note').value=''}};
+$('hadd').onclick=()=>{const r=$('hr').value,v=$('hv').value.trim(),a={statement:$('hs').value||'(no statement)',metric:$('hm').value};
+ if(r==='increasing'||r==='decreasing')a.trend=r;else{a.relation=r;if(/^[a-z]\d+$/.test(v))a.baseline_run=v;else a.value=parseFloat(v)}op('hypothesize',a)};
+function renderHyps(){$('hyps').innerHTML=S.hypotheses.length?S.hypotheses.slice().reverse().map(h=>{const p=h.prediction,pr=p.trend?`${p.metric} ${p.trend} over a sweep`:`${p.metric} ${p.relation} ${p.value??p.baseline_run}`;
+ const t=h.tests.length?h.tests[h.tests.length-1]:null;return `<div class="h"><span class="tag ${h.status}">${h.status}</span><b>${h.id}</b> <span class="muted">by ${h.by}</span><div>${esc(h.statement)}</div><div class="muted">predicts ${esc(pr)}</div>
+ ${t?`<div class="muted">${esc(t.detail)} (<a data-run="${t.run}">${t.run}</a>)</div>`:''}${h.disputes.map(d=>`<div class="muted">disputed by ${d.by}: ${esc(d.reason)}</div>`).join('')}
+ <div class="row"><button data-test="${h.id}">Test on latest ${p.trend?'sweep':'run'}</button><button data-dispute="${h.id}">Dispute</button></div></div>`}).join(''):'<div class="muted">None yet. Hypotheses need a prediction the lab can decide.</div>'}
+$('hyps').onclick=e=>{const t=e.target;if(t.dataset.test){const h=S.hypotheses.find(x=>x.id===t.dataset.test),r=h.prediction.trend?lastSweep:lastRun;if(!r){$('err').textContent='No run to test on yet.';return}op('test',{hypothesis:h.id,run_id:r.id})}
+ if(t.dataset.dispute){const why=prompt('Why do you dispute '+t.dataset.dispute+'?');if(why)op('dispute',{hypothesis:t.dataset.dispute,reason:why})}if(t.dataset.run)showRun(t.dataset.run)};
+async function showRun(id){const r=await api('/api/run/'+id);if(r.kind==='run'){lastRun=r;renderRun()}else if(r.kind==='sweep'){lastSweep=r;renderSweep()}else if(r.kind==='sensitivity'){lastSens=r;renderSens()}}
+function renderRun(){const r=lastRun;if(!r){$('runhead').innerHTML='<span class="muted">No run yet. Press Run, or ask the agent.</span>';$('runplot').innerHTML='';return}
+ const c=r.check;$('runhead').innerHTML=`<span class="big">F ${fmt(r.final.fidelity)}</span> <span class="muted">${r.id}${r.label?' '+esc(r.label):''}, leakage ${fmt(r.final.leakage??0)}</span>
+ <div class="muted">solver check <span class="${c.passed?'pass':'fail'}">${c.passed?'passed':'FAILED'}</span>: ${c.methods.join(' vs ')} differ by ${fmt(c.solver_agreement)} (tolerance ${fmt(c.tolerance)})
+ <button style="padding:1px 8px" data-fork="${r.id}">Restore</button></div>`;
+ const keys=Object.keys(r.trajectory).filter(k=>/^p\d+$/.test(k)||k==='fidelity');chart($('runplot'),r.trajectory.t,keys.map(k=>({name:k,ys:r.trajectory[k]})),{xlabel:'time'})}
+$('runhead').onclick=e=>{if(e.target.dataset.fork)op('fork',{run_id:e.target.dataset.fork})};
+function renderSweep(){const r=lastSweep;if(!r)return;$('sweephead').innerHTML=`${r.id}: ${esc(r.summary)}`;const ms=Object.keys(r.metrics).filter(k=>k==='fidelity'||k==='leakage');
+ chart($('sweepplot'),r.values,ms.map(k=>({name:k+(k==='leakage'?' (log)':''),ys:k==='leakage'?r.metrics[k].map(v=>Math.max(v,1e-12)):r.metrics[k]})),{xlabel:r.parameter,logy:ms.includes('leakage')&&!ms.includes('fidelity')})}
+function renderSens(){const r=lastSens;if(!r)return;$('sensout').innerHTML=`${r.id}: `+Object.entries(r.parameter_gradient).map(([k,v])=>`dF/d${esc(k)} = ${fmt(v)}`).join(', ')}
+function renderTimeline(evs){$('timeline').innerHTML=evs.slice().reverse().map(e=>`<div class="ev ${e.actor}"><span class="who">${e.actor}</span> <span class="muted">${e.op}, rev ${e.revision}</span><div>${esc(e.summary)}${e.run?` <a data-run="${e.run}">${e.run}</a>`:''}</div>${e.args&&e.args.why?`<div class="muted">why: ${esc(e.args.why)}</div>`:''}</div>`).join('')}
+$('timeline').onclick=e=>{if(e.target.dataset.run)showRun(e.target.dataset.run)};
+let journal=[];
+async function poll(force){try{const st=await api('/api/status'+(rev>=0?'?since='+rev:''));if(!force&&st.revision===rev)return;
+ journal=journal.concat(st.events_since||[]);if(rev<0){const all=await api('/api/status?since=0');journal=all.events_since}
+ S=st;rev=st.revision;$('sub').textContent=`${S.task}, revision ${S.revision}, ${S.control.horizon} steps of ${S.control.dt}`;
+ if(!drag){P=S.pulse.samples.map(r=>r.slice());drawPulse()}if(document.activeElement.closest('#system')===null)renderSystem();renderHyps();renderTimeline(journal);
+ for(const kind of ['run','sweep','sensitivity']){const ev=[...journal].reverse().find(e=>e.op===kind&&e.run);if(ev){const cur=kind==='run'?lastRun:kind==='sweep'?lastSweep:lastSens;if(!cur||cur.id!==ev.run)await showRun(ev.run)}}
+ if(!lastRun)renderRun()}catch(e){$('err').textContent='View lost the lab: '+e.message}}
+poll(true);setInterval(()=>poll(false),1500);
+</script>
+</body>
+</html>
