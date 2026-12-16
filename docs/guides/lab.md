@@ -58,8 +58,9 @@ from qenvs.lab import Lab
 lab = Lab.create("my-lab", "transmon/XGate-v0")
 lab.configure("human", kwargs={"horizon": 8, "dt": 1.0}, why="8 ns gate")
 base = lab.run("human")["run"]
-h = lab.hypothesize("human", "the error is under-rotation, not leakage",
-                    metric="leakage", relation="<", value=0.01)["id"]
+h = lab.hypothesize(
+    "human", "the error is under-rotation, not leakage", metric="leakage", relation="<", value=0.01
+)["id"]
 print(lab.test("human", h, base))
 ```
 
