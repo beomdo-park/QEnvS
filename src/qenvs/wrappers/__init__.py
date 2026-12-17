@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from qenvs.distributions import Normal, TruncatedNormal, Uniform
-from qenvs.wrappers.control import ControlErrors
+from qenvs.wrappers.control import ControlErrors, FiniteResolution, quantize
 from qenvs.wrappers.core import WrappedState, Wrapper
 from qenvs.wrappers.observation import ObservationModel
 from qenvs.wrappers.randomization import ParameterRandomization
@@ -25,6 +25,7 @@ else:
 
 __all__ = [
     "ControlErrors",
+    "FiniteResolution",
     "GymnasiumEnv",
     "GymnasiumVectorEnv",
     "Normal",
@@ -34,6 +35,7 @@ __all__ = [
     "Uniform",
     "WrappedState",
     "Wrapper",
+    "quantize",
 ]
 
 

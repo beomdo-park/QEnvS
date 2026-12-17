@@ -16,6 +16,7 @@ if str(EXAMPLES) not in sys.path:
 
 import benchmark  # noqa: E402
 import benchmark_battery  # noqa: E402
+import finite_resolution_landau_zener  # noqa: E402
 import grape_jax  # noqa: E402
 import ppo_jax  # noqa: E402
 
@@ -70,6 +71,17 @@ def test_grape_cli_json(capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["steps"] == 3 and out["horizon"] == 3
     assert math.isfinite(out["final_return"])
+
+
+def test_finite_resolution_landau_zener_cli_json(capsys):
+    # one start, one sweep: the search starts from the rounded optimum, so it can only improve it
+    argv = ["--bits", "2", "8", "--search-bits", "2", "--starts", "1", "--random-searches", "0"]
+    assert finite_resolution_landau_zener.main([*argv, "--sweeps", "1", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    two, eight = out["rows"]
+    assert out["task"] == "qubit/LandauZener-v0" and out["horizon"] == 25
+    assert 0.0 <= two["searched"] <= two["rounded"] <= 1.0
+    assert eight["searched"] is None and math.isfinite(eight["rounded"])
 
 
 # -------------------------------------------------------------------- PPO

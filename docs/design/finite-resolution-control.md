@@ -1,6 +1,6 @@
 # Finite-resolution control amplitudes
 
-Status: Accepted
+Status: Implemented
 Owner: @beomdo-park
 Issue: #17
 
@@ -48,20 +48,23 @@ In `qenvs.wrappers.control`:
 
 ### Exploratory numbers on the Landau-Zener task
 
-Closed system, `B = 5`, infidelity. Three random starts, not reproducible from this page; the
-script and seeds are committed with the implementation. "Rounded" is the best of three rounded continuous optima;
-"searched" is a coordinate search over the levels, an upper bound on the discrete optimum.
+Default `qubit/LandauZener-v0` (closed system, `B = 5`, `T = 5`, 25 steps), infidelity, from
+`examples/finite_resolution_landau_zener.py`. "Rounded" is the best of three continuous optima
+after rounding to the levels; "searched" is a coordinate search over the levels from the rounded
+optima and five random level sequences, an upper bound on the discrete optimum. The first value
+is seed 0; the range is over seeds 0 to 4.
 
-| T, steps | bits | rounded | searched |
-|---|---|---|---|
-| 5, 25 | 2 | 2.0e-2 | 2.2e-3 |
-| 5, 25 | 3 | 5.2e-3 | 6.7e-5 |
-| 5, 25 | 4 | 1.9e-3 | 5.2e-5 |
-| 5, 25 | 8 | 1.3e-5 | not run |
+| bits | rounded, seed 0 | rounded, seeds 0 to 4 | searched, seed 0 | searched, seeds 0 to 4 |
+|---|---|---|---|---|
+| 2 | 2.0e-2 | 2.0e-2 to 6.2e-1 | 8.0e-4 | 2.4e-4 to 8.0e-4 |
+| 3 | 6.2e-3 | 5.1e-3 to 2.9e-2 | 7.4e-5 | 1.8e-5 to 8.4e-5 |
+| 4 | 5.7e-3 | 1.9e-4 to 5.7e-3 | 2.3e-5 | 2.6e-6 to 3.1e-5 |
+| 8 | 1.2e-6 | 1.2e-6 to 1.1e-5 | not run | not run |
 
-At 3 and 4 bits most of the loss comes from rounding a continuous optimum, not from the
-levels. The rounded column depends strongly on the starts, so these rows support no threshold
-or scaling statement.
+At 2 to 4 bits the searched sequences are one to three orders of magnitude below the rounded
+optima for every seed, so most of the loss comes from rounding a continuous optimum, not from the
+levels. The rounded column changes by up to a factor 30 between seeds, so these rows support no
+threshold or scaling statement.
 
 ## Out of scope
 
@@ -75,4 +78,15 @@ or scaling statement.
 
 ## Implementation notes
 
-None yet.
+- `bound` must be a positive finite Python float (it is a static value of the custom rule);
+  `quantize` raises `ValueError` otherwise. `bits` accepts any integer type except `bool`.
+- Under `jit` XLA folds the division by the constant `n`, so a compiled level can differ from the
+  eager one by 1 to 2 ulp. The error, exact-bound and idempotence gates hold in both; the
+  bit-identical rollout gate compares like with like (both sides compiled or both eager).
+- The exploratory table was first computed with a separate NumPy script and unseeded starts. It
+  is now produced by `examples/finite_resolution_landau_zener.py` through
+  `FiniteResolution(task, bits).rollout`, with seeds, and reports the spread over five seeds. The
+  earlier values lie inside the new ranges except two: 8-bit rounded (1.3e-5, the new range ends
+  at 1.1e-5) and the searched 2- and 4-bit values (2.2e-3 and 5.2e-5), which lie above
+  the new ranges; a search result is an upper bound, and the new ones are tighter.
+- `gradient="zero"` is `jax.lax.stop_gradient` of the forward value.
