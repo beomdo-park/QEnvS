@@ -5,6 +5,7 @@ from qenvs.models.custom import HamiltonianModel
 from qenvs.models.dicke import DickeBattery
 from qenvs.models.dicke_local import DickeBatteryLocal
 from qenvs.models.lambda_system import LambdaSystem
+from qenvs.models.landau_zener import LandauZener
 from qenvs.models.qubit_battery import QubitBattery
 from qenvs.models.transmon import Transmon
 from qenvs.models.two_level import TwoLevel
@@ -15,6 +16,7 @@ __all__ = [
     "DickeBatteryLocal",
     "HamiltonianModel",
     "LambdaSystem",
+    "LandauZener",
     "Model",
     "ParameterSpec",
     "QubitBattery",

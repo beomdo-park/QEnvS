@@ -5,6 +5,16 @@ suffix (`-vN`); a released task is never changed in place.
 
 ## [Unreleased]
 
+### Added
+
+- `qubit/LandauZener-v0` and `qenvs.models.LandauZener`: a fixed avoided crossing with the
+  energy bias as the control (optional `sigma_y/2` control for counterdiabatic driving, pure
+  dephasing), with a time-optimal reference pulse, 15 validation checks (asymptotic and exact
+  finite Landau-Zener probability, static bias, bounded minimum time, counterdiabatic driving,
+  dephasing, constraints, solver convergence, QuTiP) and a model page. The episode length is
+  part of the physics: at `T = pi / delta` an idle control already solves the task, so the
+  default is `T = 5`.
+
 ### Changed
 
 - CI: a ci or docs run that a GitHub outage fails without any failed step (jobs never

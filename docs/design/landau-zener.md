@@ -87,9 +87,10 @@ reaches `F >= 0.9997` on the default task (0.999750 measured).
 2. Finite sweep: compared with the parabolic-cylinder solution (Vitanov and Garraway 1996),
    never with formula 1. The difference is not a solver error. At `v = 1` the asymptotic value is
    0.2079, and a sweep over `[-10, 10]` gives 0.1880.
-3. Limits: `P -> 1` for a sudden sweep, `P -> 0` for a slow one.
+3. Limits: `P -> 1` for a sudden sweep; a slow sweep from the ground state follows it
+   adiabatically.
 4. Static bias: `P_flip(t) = delta^2 / W^2 sin^2(W t / 2)`, `W^2 = delta^2 + eps^2`.
-5. Bounded minimum time for `eps0 = B >= delta` (Hegerfeldt 2013, Eqs. 23 and 24, in this
+5. Bounded minimum time for `eps0 = B >= delta` (Hegerfeldt 2013, in this
    notation): `+B` for `t1`, `0` for `t2`, `-B` for `t1`, with
    `t1 = 2 / sqrt(B^2 + delta^2) * arcsin(sqrt((B^2 + delta^2) / (4 B^2)))` and
    `t2 = (2 / delta) arctan((B^2 - delta^2) / (delta sqrt(3 B^2 - delta^2)))`.
@@ -134,4 +135,51 @@ interference), hardware units. Control lag belongs to phase 9.
 
 ## Implementation notes
 
-None yet.
+- Exact finite-sweep reference (gate 2). No parabolic-cylinder routine for complex order is
+  available without a new dependency (`scipy.special.pbdv` is real only, `mpmath` is not a core
+  dependency). The Weber functions are entire, so their Maclaurin series is the Taylor series of
+  the solution of `i dpsi/dt = H(t) psi`; `validation/landau_zener.py` sums it with `decimal`
+  (120 digits) and forms `U(T, -T) = U(T, 0) U(-T, 0)^dagger`. It reproduces the designed
+  values (0.187958 for `v = 1`, `[-10, 10]`).
+- Gate 1 (`lz_asymptotic_probability`) reports the scaled envelope `max_L L |P_L - P_LZ|` for
+  `L = 10, 20, 40` (tolerance 0.3, measured 0.199) instead of a monotone error, since the error
+  oscillates; the unscaled errors (2.0e-2, 8.1e-3, 1.7e-3) are in the detail text.
+- Gate 3 (limits) is one check, `lz_limits`: sudden sweep `v = 1000` from `|0>` and slow sweep
+  `v = 0.2` from the ground state at `eps = -5`, the latter as the fidelity of the adiabatic
+  state (the slow limit from a diabatic start only converges as the range grows).
+- Gate 5 is split into `bounded_minimum_time` (fidelity of the bang-off-bang pulse, with a 10%
+  shorter middle step that must fail) and `bounded_time_value` (`T_min = 2.8730`, above the
+  unbounded limit). The pulse sign is `+B, 0, -B` as written in the design and reaches
+  `F = 1`; the mirrored order reaches 0.8905.
+- Gate 6 uses the env with `Expm`, 2000 steps and `action_bound = 1e3`; tolerance 2e-4 (float32
+  error 7.2e-5, float64 6.7e-14). `bounded_minimum_time` has tolerance 1e-5 for the same reason
+  (float32 5.4e-7).
+- The validation module adds `task_reference` (reference `F >= 0.9997` on the default task and
+  an idle control below 0.5) and splits the QuTiP check into a closed and a dephased check, and
+  adds `observables` and `task_wiring` (below), so the module has 15 checks. The cross-checks use
+  random bias and `sigma_y` controls.
+- Additive public helpers in `qenvs.models.landau_zener`: `LandauZener.ground_state(epsilon)`,
+  `bounded_pulse_times(delta, bound)` and `counterdiabatic_amplitude(delta, epsilon, rate)`; the
+  closed forms live next to the model, as `stirap_pulses` does for the Lambda system. The model
+  rejects a negative `delta` at construction.
+- `ParameterSpec` unit string for `delta` is `"delta0"` (the reference gap).
+- A mutation review found 17 of 44 single-edit mutants that passed the first 13 checks. The gaps
+  and their fixes: the counterdiabatic and bounded-pulse checks ran only at `delta = 1`, so they
+  also run at `delta = 0.6`, `eps0 = B = 3` (and the pulse at `B = delta = 1`, where `t2 = 0`);
+  `T_min = 4.78834` there is pinned from a separate minimisation over `+B, 0, -B` durations with
+  its own SU(2) propagator; `dephasing_decay` also starts from `|0>` and `|+y>`, which separates a
+  `sigma_z` from a `sigma_x` or `sigma_y` jump operator; `observables` tests the four operators on
+  the Bloch axes; `task_wiring` builds the task with non-default kwargs and tests the endpoints, a
+  clipped rollout and the fallback reference policy.
+  Rerun on the same 44 mutants, the checks fail for 42 in float64 and in float32; the other two
+  (negative gap accepted, reference width of `delta`) fail a plain test.
+- Mutation tests are in `tests/test_landau_zener.py` (24 mutants of the model, the closed
+  forms, the task factory and the reference policy); each breaks at least one check in float64 and
+  float32.
+- Text corrections: the equation numbers of Hegerfeldt 2013 are dropped (not verified against the
+  paper), and limit 3 is stated as adiabatic following from the ground state, which is what
+  `lz_limits` tests.
+- `F = 0.999750` of the reference policy is the ceiling of the `dt = 0.2` interval means (0.999985
+  at `dt = 0.1`); only the continuous pulse reaches `F = 1`.
+- The QuTiP checks test the solver and the plumbing, since the QuTiP Hamiltonian is written in the
+  same convention; the analytic checks anchor the convention.

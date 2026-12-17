@@ -2,7 +2,7 @@
 
 QEnvS models are accepted only after adversarial review: independent reviewers try to
 refute the physics, re-derive the reference formulas, and mutate the code to see whether
-the tests notice. This page records what those reviews found (six rounds so far), the counterexample that
+the tests notice. This page records what those reviews found (eight rounds so far), the counterexample that
 showed each problem, the fix, and the check that now guards against it. Physics references
 use independent formulas or simulators where noted; statistical coverage measurements and
 API regression checks have the scope and limitations stated in each round.
@@ -136,6 +136,25 @@ as files. The alpha-only API exception above was replaced by the versioning rule
 | Audit reductions | Reporting the peak as the terminal value, or the last time as the peak time, survived. | The evaluation test checked only shapes and finiteness. | `test_evaluation_matrix_matches_direct_rollouts` compares every model and candidate with a direct rollout, including a candidate whose peak is not the last step; `test_main_writes_the_audit_record` runs the example end to end. |
 | Argument checks | `rollout_metrics` accepted arguments that failed later or changed the output type. | A traced `dt` raised a JAX concretization error, an integer `dt` gave integer times, and `method=None` reached the solver. | A bool, string or traced `dt`, a `method` that is not a dynamiqs solver and `metrics` that is not a mapping raise `ValueError`; an integer `dt` becomes float. Tests in `tests/test_trajectories.py`. |
 | Release process | The release workflow did not require tested code, and a final tag on the commit of the last rc was built as the rc. | The first `v0.3.2` build came out as 0.3.2rc1 (see the changelog). | The tagged commit must be on main, which takes only pull requests with passing checks, and the build takes its version from the pushed tag. |
+
+## Round 8 (2026-12-15): Landau-Zener control task
+
+Two independent reviews of `qubit/LandauZener-v0` before its first release. The physics
+reviewer re-derived every formula and number and did not refute any of them; a separate
+minimisation gives the same $T_\mathrm{min} = 2.873006$. The mutation reviewer made 44
+single-edit changes to the model and the task, and 17 of them passed all 13 checks. After the
+fixes below, 42 of the 44 fail at least one check in float64 and in float32, and the other two
+(row 5) fail a plain test. The table lists the gaps; `tests/test_landau_zener.py` keeps 24
+mutants.
+
+| area | finding | counterexample | fix and guard |
+|---|---|---|---|
+| Closed forms away from $\delta = 1$ | The counterdiabatic and bounded-pulse checks ran only at $\delta = 1$, where a missing factor $\delta$ is invisible. | Dropping $\delta$ from the counterdiabatic amplitude passed every check; at $\delta = 0.6$ it gives $1 - F = 0.61$. | `counterdiabatic_driving`, `bounded_minimum_time` and `bounded_time_value` also run at $\delta = 0.6$, $\epsilon_0 = B = 3$. |
+| Task factory | Non-default `delta`, `epsilon0` and `horizon` could be ignored by the factory or the target. | A target hard-coded to $\epsilon_0 = 5$ passed every check. | `task_wiring` builds the task with non-default arguments and compares the endpoints, a clipped rollout and the fallback reference with independent NumPy results. |
+| Observables | `sy` and `sz` were never evaluated. | `sy` $= \sigma_x$ and `sz` $= -\sigma_z$ passed every check. | `observables` tests the four operators on the six Bloch-axis states. |
+| Dephasing axis | The decay of $\langle\sigma_x\rangle$ alone cannot tell a $\sigma_z$ from a $\sigma_y$ jump operator. | Both give the same $\langle\sigma_x\rangle$ at $\delta = \epsilon = 0$. | `dephasing_decay` also starts from $\lvert 0\rangle$ and $\lvert +y\rangle$. |
+| Guards and metadata | Accepting a negative gap, the reference width of `delta`, and the edge $B = \delta$ of the bounded pulse were not covered by the checks. | A reference width of 0.5 instead of 0.05 passed every check. | Plain tests pin the first two; `bounded_minimum_time` includes $B = \delta = 1$. |
+| Wording | The docs read as if the finite-range error were monotone in the range, and as if the QuTiP checks tested the sign convention. | The error oscillates with $L$; the QuTiP Hamiltonian uses the same convention as the model. | The model page states a $1/L$ envelope, and that the analytic checks anchor the convention. |
 
 ## How to reproduce
 
