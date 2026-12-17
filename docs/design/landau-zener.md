@@ -1,0 +1,137 @@
+# Landau-Zener control task
+
+Status: Accepted
+Owner: @beomdo-park
+Issue: #16
+
+## Problem
+
+QEnvS has no task in which the control competes with an avoided crossing. `TwoLevel` drives
+the coupling `sigma_x` at fixed detuning; in the Landau-Zener problem the coupling is fixed and
+the control is the energy bias. The model has closed forms for the sweep, for finite times and
+for the bounded minimum time, so it is a strict test case for optimisers and for
+control-hardware limits.
+
+## Decision
+
+### Model
+
+`qenvs.models.LandauZener`, dimensionless, `hbar = 1`:
+
+    H(t) = (delta / 2) sigma_x + eps(t) sigma_z / 2
+
+`sigma_z = diag(1, -1)`, so index 0 is the lower diabatic state for `eps < 0` and index 1 for
+`eps > 0`. Energies are in units of the reference gap (`delta = 1`), times in its inverse.
+
+| field | meaning |
+|---|---|
+| `delta = 1.0` | minimum gap, `>= 0` (the task, its reference and `T_min` need `> 0`); randomisable, support `[0, inf)`, reference width 0.05 |
+| `gamma_phi = 0.0` | pure dephasing in the diabatic basis, `sqrt(gamma_phi / 2) sigma_z` |
+| `initial_angle = 0.0` | polar angle `a` of the initial state `cos(a/2) ket0 - sin(a/2) ket1` |
+| `y_control = False` | adds the second control operator `sigma_y / 2` |
+
+- `initial_angle = arctan(delta / eps0)` is the ground state at `eps = -eps0`; `0` is the
+  diabatic state of the textbook sweep. The angle is a stored number, not a function of the
+  current `delta`: under `ParameterRandomization` the endpoints stay those of the nominal
+  device and only the dynamics changes. Recomputing the initial state from the sampled gap
+  while the target stays nominal would mix two problems.
+- `sigma_y / 2` is the operator counterdiabatic driving needs. For a sweep `eps(t)` the exact
+  amplitude is `-delta eps'(t) / (delta^2 + eps(t)^2)`.
+- Observables: `p1` and the Bloch components `sx`, `sy`, `sz`, so `info` and the
+  `"expectations"` observation mode work as for the other models.
+- `non_parameters`: `gamma_phi` (dissipation), `initial_angle` and `y_control` (structural:
+  they fix the initial state and the number of controls).
+- No relaxation in v0. A fixed jump operator `|0><1|` is not relaxation to the instantaneous
+  ground state: it heats the system on one side of the crossing. Bias-dependent rates need
+  time-dependent jump operators and their own design.
+
+### Task
+
+`qubit/LandauZener-v0`: from the ground state at `eps = -eps0` to the ground state at
+`eps = +eps0`, built on the existing `StateTransfer` (reward = fidelity gain).
+
+The task gets its own `units` entry: energy and time in units of the gap `delta` and its
+inverse, control = bias `eps` multiplying `sigma_z / 2`.
+
+Defaults: `horizon=25`, `dt=0.2`, `action_bound=5.0`, `delta=1.0`, `epsilon0=5.0`,
+`gamma_phi=0.0`, `y_control=False`. `epsilon0` is the endpoint bias and may differ from
+`action_bound`.
+
+**The duration is part of the physics.** With `eps = 0` the state rotates about `x`, and at
+`T = pi / delta` this maps the initial state exactly onto the target: an agent that outputs
+zero scores 1. The default is therefore `T = 5`, where neither trivial policy works. Final
+fidelities measured with a separate NumPy propagator (`delta = 1`, `eps0 = B = 5`, start 0.0385).
+The local adiabatic sweep makes `eps / (delta^2 sqrt(delta^2 + eps^2))` linear in time
+(Roland and Cerf); it and the linear sweep are sampled at step midpoints, the bang-off-bang
+column as interval means:
+
+| T | steps | zero action | linear sweep | local adiabatic sweep | bang-off-bang, then hold |
+|---|---|---|---|---|---|
+| 3 | 15 | 0.9952 | 0.3947 | 0.8988 | 0.999750 |
+| 5 (default) | 25 | 0.3829 | 0.5338 | 0.9587 | 0.999750 |
+| 10 | 50 | 0.9226 | 0.7866 | 0.9814 | 0.999750 |
+
+The docs report the zero-action fidelity next to every result.
+
+Reference policy: the time-optimal pulse below, sampled as interval means, then
+`eps = +eps0` (the target is stationary there). `reference(env)` receives only the
+environment, so it reads `eps0 = delta / tan(initial_angle)` from the nominal `env.model`.
+It needs `delta > 0`, `eps0 = action_bound >= delta` and `T >= T_min`; otherwise it returns the
+linear sweep. With `y_control=True` it returns a second, zero column. Gate: the reference
+reaches `F >= 0.9997` on the default task (0.999750 measured).
+
+### Closed forms used as checks
+
+1. Asymptotic Landau-Zener: for `eps = v t` the probability of staying in the diabatic state is
+   `P = exp(-pi delta^2 / (2 v))`. This holds for an infinite sweep only.
+2. Finite sweep: compared with the parabolic-cylinder solution (Vitanov and Garraway 1996),
+   never with formula 1. The difference is not a solver error. At `v = 1` the asymptotic value is
+   0.2079, and a sweep over `[-10, 10]` gives 0.1880.
+3. Limits: `P -> 1` for a sudden sweep, `P -> 0` for a slow one.
+4. Static bias: `P_flip(t) = delta^2 / W^2 sin^2(W t / 2)`, `W^2 = delta^2 + eps^2`.
+5. Bounded minimum time for `eps0 = B >= delta` (Hegerfeldt 2013, Eqs. 23 and 24, in this
+   notation): `+B` for `t1`, `0` for `t2`, `-B` for `t1`, with
+   `t1 = 2 / sqrt(B^2 + delta^2) * arcsin(sqrt((B^2 + delta^2) / (4 B^2)))` and
+   `t2 = (2 / delta) arctan((B^2 - delta^2) / (delta sqrt(3 B^2 - delta^2)))`.
+   `B = 5` gives `T_min = 2.8730`. The unbounded limit is `2 arctan(eps0 / delta) / delta`.
+6. Counterdiabatic term: exact only for continuous, unclipped control. A linear sweep plus the
+   amplitude above reaches fidelity 1 for any `T`; the opposite sign gives 0.8283 at `T = 1`.
+   The peak amplitude is `2 eps0 / (T delta)`, 10 at `T = 1`, above the default bound, so the
+   check runs on the model with fine steps (2000) and no bound. At the task default (25 steps,
+   midpoint samples, `T = 5`) the fidelity is 0.9999979; the check tolerance is above that.
+
+### Validation gates (`validation/landau_zener.py`)
+
+- Closed forms 1 to 6. Check 1 tests convergence with growing sweep range, since the finite-range
+  error oscillates and is not monotonic.
+- Dephasing at `delta = 0`, `eps = 0`, `initial_angle = pi/2`: coherence decays as
+  `exp(-gamma_phi t)`, populations are constant.
+- Trace, Hermiticity and positivity under random controls; Tsit5 against `Expm`.
+- QuTiP cross-check of a random pulse, closed and dephased.
+- Mutation tests: the sign of the counterdiabatic term, the factor 1/2 in either term, and swapped
+  basis states must each break at least one check.
+- The golden snapshot gains one entry; existing entries do not change.
+
+Deliverables besides the code: `docs/models/landau_zener.md` and its nav entry, a CHANGELOG
+entry, a review-log entry, registration in `validation.MODULES`, and tolerances that hold in
+float32 (the finite-sweep check states its own, since Tsit5 at default tolerances is not
+exact at `1e-6`).
+
+Compatibility: additive, so a 0.3.x patch release under the current versioning rule.
+
+## Out of scope
+
+Relaxation, bias-dependent baths, multi-level or repeated crossings (Landau-Zener-Stueckelberg
+interference), hardware units. Control lag belongs to phase 9.
+
+## References
+
+- Landau, Phys. Z. Sowjetunion 2, 46 (1932); Zener, Proc. R. Soc. A 137, 696 (1932)
+- Vitanov and Garraway, Phys. Rev. A 53, 4288 (1996)
+- Hegerfeldt, Phys. Rev. Lett. 111, 260501 (2013), arXiv:1305.6403
+- Berry, J. Phys. A 42, 365303 (2009)
+- Roland and Cerf, Phys. Rev. A 65, 042308 (2002)
+
+## Implementation notes
+
+None yet.
