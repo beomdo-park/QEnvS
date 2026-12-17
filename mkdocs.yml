@@ -63,6 +63,7 @@ nav:
       - Dicke battery: models/dicke.md
       - Dicke battery with local dissipation: models/dicke_local.md
       - Lambda system (STIRAP): models/lambda_system.md
+      - Landau-Zener control: models/landau_zener.md
   - Validation:
       - Validation report: validation.md
       - Review log: review-log.md
