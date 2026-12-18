@@ -105,7 +105,8 @@ and exit code 1. Docs index for LLMs: https://beomdo-park.github.io/QEnvS/llms.t
    solver convergence, QuTiP cross-check) and a `tasks/<model>.py` registry entry with references.
    No checks, no merge.
 2. Never change a released task's reward/observation/defaults; bump `-vN`.
-3. Core deps stay `jax`, `dynamiqs`, `equinox`, `numpy`. Anything else is an optional extra.
+3. Core deps stay `jax`, `dynamiqs`, `equinox`, `numpy`, and `scipy` (already required by `jax`; used
+   directly by `qenvs.verify`). Anything else is an optional extra.
 4. Index 1 is the excited state. Do not use `dq.sigmam()`/`sigmap()` for relaxation (QuTiP spin
    convention is reversed); build `|0><1|` explicitly.
 5. `jax<0.11` pin exists because dynamiqs 0.3.6 fails to import on jax 0.11 (fixed upstream in
