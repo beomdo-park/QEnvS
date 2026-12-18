@@ -18,8 +18,17 @@ suffix (`-vN`); a released task is never changed in place.
   the levels of a converter with 2 to 16 bits (zero and both bounds are levels), with a
   straight-through or zero gradient. Opt-in; no task changes. Design in
   `docs/design/finite-resolution-control.md`.
+- `qenvs.verify.verify_pulse` and `qenvs verify-pulse`: replay a stored pulse and report per
+  check the measured error, the tolerance and a status (`record`, `recorded_value`, `bounds`,
+  `solver` with SciPy matrix exponentials and no dynamiqs code, `grid`, `converter`), with an
+  overall status that is never `pass` when an applicable check did not run. Tolerances are
+  measured per model, precision and open or closed dynamics. First of three stages of
+  `docs/design/pulse-verification.md`.
 
 ### Changed
+
+- `scipy>=1.14` is a direct dependency (used by `qenvs.verify`); JAX already requires it, so
+  installations do not change. The float32 CI job also runs `tests/test_verify.py`.
 
 - CI: a ci or docs run that a GitHub outage fails without any failed step (jobs never
   created, a lost runner) is rerun automatically, at most twice in total (`retry.yml`); a run

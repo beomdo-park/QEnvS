@@ -55,8 +55,8 @@ comes from, because two replays can agree on the objective and disagree on the s
 |---|---|
 | pure state | `1 - |<a|b>|`, invariant under a global phase |
 | density matrix | trace distance |
-| closed-system gate | `1 - |Tr(U_a^dag U_b)| / d` on the full space |
-| open-system gate | largest entry of the difference of the superoperators |
+| closed-system gate | `1 - |Tr(U_a^dag U_b)| / k` over the columns of the `k` computational inputs, every output row included |
+| open-system gate | largest entry of the difference of the superoperators over the columns of computational inputs `|i><j|` |
 | battery | energy and ergotropy, plus the trace distance of the final state |
 
 ### Padding and the recorded value
@@ -148,7 +148,8 @@ does not implement yet. `checks=[]` and unknown check names raise `ValueError`. 
 is never a pass.
 
 The command exits with 0 for `pass`, 1 for invalid input (a structured error with `--json`, as
-for the other commands), 2 for `fail` or `error`, and 3 for `incomplete`.
+for the other commands), 3 for `fail` or `error`, and 4 for `incomplete`; 2 stays argparse's
+usage error.
 
 The report is plain data (JSON) with a schema version, the pulse's SHA-256, the task id and the
 kwargs actually applied, solver settings, precision and backend, package versions, and per
@@ -226,4 +227,72 @@ Three pull requests, each with its own gates:
 
 ## Implementation notes
 
-(none yet)
+Stage 1 (pull request #24).
+
+**Measured errors.** Largest error per check over five pulses per task configuration: the
+reference pulse (a constant pulse at 0.3 of the bound for the Dicke tasks, which have none),
+three uniform random pulses inside the bound (seeds 0, 1, 2) and the first of them padded by half
+its length. Each task runs at its default kwargs (closed) and with dissipation switched on
+(open: `gamma1 = 0.1, gamma_phi = 0.05` for the qubit models, `gamma_phi = 0.05` for
+Landau-Zener, `gamma = 0.05` for the Lambda system, `T1 = 50 us, T2 = 40 us` for the transmon,
+`T1 = 50 us` on both transmons of the CR gate, `kappa = 0.1` for the Dicke battery; the local
+Dicke battery is always open). The last column is the largest float32 against float64
+difference of the objective, which `recorded_value` covers. Tolerances
+(`qenvs.verify.TOLERANCES`) are ten times these values rounded up to 1, 2 or 5 times a power of
+ten, at least `1e-10` (float64) or `1e-5` (float32):
+
+| model | dynamics | solver f64 | grid f64 | solver f32 | grid f32 | objective f32 vs f64 |
+|---|---|---|---|---|---|---|
+| DickeBattery | closed | 2.0e-06 | 2.1e-06 | 2.7e-06 | 2.5e-06 | 7.1e-07 |
+| DickeBattery | open | 2.3e-06 | 2.3e-06 | 2.7e-06 | 2.6e-06 | 1.5e-07 |
+| DickeBatteryLocal | open | skip | 9.8e-15 | skip | 2.9e-06 | 9.5e-07 |
+| LambdaSystem | closed | 2.4e-10 | 2.4e-10 | 7.2e-07 | 9.5e-07 | 6.8e-07 |
+| LambdaSystem | open | 4.9e-09 | 4.9e-09 | 6.6e-07 | 8.9e-07 | 6.6e-07 |
+| LandauZener | closed | 6.4e-07 | 6.4e-07 | 6.6e-07 | 7.7e-07 | 1.3e-06 |
+| LandauZener | open | 2.1e-06 | 2.1e-06 | 2.3e-06 | 2.3e-06 | 3.7e-07 |
+| QubitBattery | closed | 8.0e-12 | 7.9e-12 | 2.4e-07 | 7.2e-07 | 2.4e-07 |
+| QubitBattery | open | 1.2e-10 | 1.2e-10 | 1.9e-07 | 2.2e-07 | 7.3e-08 |
+| Transmon | closed | 2.0e-15 | 7.8e-15 | 7.2e-07 | 2.4e-06 | 8.9e-07 |
+| Transmon | open | 1.4e-15 | 6.1e-15 | 3.3e-06 | 3.7e-06 | 9.2e-07 |
+| TwoLevel | closed | 8.0e-12 | 7.9e-12 | 2.4e-07 | 7.2e-07 | 2.4e-07 |
+| TwoLevel | open | 1.2e-10 | 1.2e-10 | 1.9e-07 | 2.2e-07 | 7.3e-08 |
+| TwoTransmon | closed | 2.0e-13 | 1.5e-14 | 2.7e-04 | 2.6e-06 | 2.7e-04 |
+| TwoTransmon | open | 8.0e-12 | 2.4e-14 | 8.8e-03 | 1.1e-05 | 2.2e-05 |
+
+The float64 errors of the adaptive-ODE tasks (Landau-Zener, Dicke) are those of the default
+Tsit5 tolerances, not of the verification; the matrix-exponential tasks (transmon) agree to
+round-off. In float32 the CR gate is reproduced only to `3e-4` in the map (`9e-3` with
+dissipation) and its fidelity differs from float64 by up to `3e-4`, so its float32 tolerances
+are loose: verify CR pulses in float64, which the command uses.
+
+**Dimension limit.** `MAX_DENSE_DIM = 1024`: one `scipy.linalg.expm` of a dense complex
+1024 x 1024 matrix took 0.56 s and 17 MB on 4 CPU cores (2048: 4.1 s and 67 MB), so a
+64-sample pulse at the limit costs about half a minute per replay.
+
+**Deviations, with reasons.**
+
+- Maps are compared on the columns of computational inputs, not on the full space. In float32
+  the CR gate with T1 differed from the independent superoperator by 7.4e-2 in the entry of the
+  input `|00><22|`, a coherence of the second excited levels that no gate input reaches, while
+  the fidelity agreed to 1.2e-7. Every output row, leakage included, is still compared.
+- The independent path applies the amplitudes the env applies. `StateTransfer` and
+  `BatteryCharging` cast actions to float32 before clipping, also with x64, so a float64 pulse
+  is replayed with float32 amplitudes (an existing behaviour of the released envs, not changed
+  here). Without the same cast a random float64 pulse on `qubit/StateTransfer-v0` failed
+  `solver` by 3.5e-9 against 1e-10; `solver` now reports the rounding as
+  `max_amplitude_rounding`.
+- `bounds` ignores an excess of up to float32 machine epsilon relative to the bound: a float32
+  optimiser stores `float32(0.1 pi)`, 2.8e-8 above the float64 bound, and some MHz conversions
+  land one ulp above it.
+- With a caller's `env`, `record` compares the pulse's horizon and period only with what
+  `task_kwargs` states, since the env's own `horizon` and `dt` are replaced.
+- Tolerances are keyed by model and by open or closed dynamics, and measured on random and
+  padded pulses besides the reference: the first table, from reference pulses only, made
+  ordinary pulses fail (for example the open CR gate at 3.3e-12 against 1e-12).
+- Exit codes are 3 for `fail` or `error` and 4 for `incomplete`, not 2 and 3: argparse already
+  exits with 2 on a usage error, for every command.
+- `solver` reports `skip` for a model that gives no jump-operator list (the local Dicke
+  battery, whose permutation-invariant representation has none); the design named only a
+  missing dependency and a compute limit.
+- A non-finite replay (state, map or objective) on either path makes the check `error`; a
+  `task_kwargs` entry that the task rejects is an input error.

@@ -36,7 +36,7 @@ Added in 0.3.2 (`pip install 'qenvs>=0.3.2'`): explicit battery subsystems, endp
 
 ## Agent interface
 
-- CLI: `qenvs list --json`, `qenvs info <task> --json`, `qenvs run <task> --policy pi-pulse --json`, `qenvs validate --json`, `qenvs doctor --json`
+- CLI: `qenvs list --json`, `qenvs info <task> --json`, `qenvs run <task> --policy pi-pulse --json`, `qenvs validate --json`, `qenvs doctor --json`, `qenvs verify-pulse <pulse.json> --json` (replay a stored pulse: record, recorded value, bounds, independent SciPy solver, grid, converter)
 - [AGENTS.md](https://github.com/beomdo-park/QEnvS/blob/main/AGENTS.md): repository conventions for coding agents
 
 ## Source

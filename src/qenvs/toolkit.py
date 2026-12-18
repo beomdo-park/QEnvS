@@ -301,3 +301,28 @@ def validate_model(model: Model, **kwargs: object) -> dict[str, object]:
         "checks": results,
         "environment": environment_info(),
     }
+
+
+def verify_pulse_file(
+    path: str,
+    *,
+    bits: int | None = None,
+    converter_tol: float | None = None,
+    checks: list[str] | None = None,
+) -> dict[str, object]:
+    """Read a pulse JSON file and verify it (:func:`qenvs.verify.verify_pulse`) as a dict."""
+    from qenvs.pulses import Pulse
+    from qenvs.verify import CONVERTER_TOL, verify_pulse
+
+    try:
+        pulse = Pulse.from_json(Path(path))
+    except (OSError, KeyError, TypeError, ValueError) as e:
+        msg = f"cannot read a pulse from {path}: {type(e).__name__}: {e}"
+        raise ValueError(msg) from e
+    report = verify_pulse(
+        pulse,
+        bits=bits,
+        converter_tol=CONVERTER_TOL if converter_tol is None else converter_tol,
+        checks=checks,
+    )
+    return report.to_dict()

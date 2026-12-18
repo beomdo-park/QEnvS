@@ -191,6 +191,53 @@ the explicit kwargs (agreement 1e-13).
   Qiskit read the numbers from the backend target and put them into a dict yourself;
   nothing here depends on the Qiskit version.
 
+## Verify a stored pulse
+
+`qenvs verify-pulse` replays a pulse file and reports, per check, the measured error, the
+tolerance and a status. It answers whether the stored result is reproduced and independent of
+the numerics; it does not judge the pulse (a pulse with fidelity 0.5 that replays exactly
+passes).
+
+```bash
+qenvs verify-pulse x_gate.json --bits 12          # table; --json for the full report
+```
+
+```python
+from qenvs.pulses import Pulse
+from qenvs.verify import verify_pulse
+
+report = verify_pulse(Pulse.from_json("x_gate.json"), bits=12)
+report.status  # "pass", "fail", "error" or "incomplete"
+report.check("solver").error  # measured error of one check
+```
+
+The environment is rebuilt from `metadata['task_id']` and `metadata['task_kwargs']`, with the
+horizon and step taken from the pulse; pass `env=` for a custom model. The checks of this
+version:
+
+* `record`: the task settings against the samples, with resampling and padding verified (the
+  padded tail must be zero, the unpadded length must match the task).
+* `recorded_value`: the objective stored in the metadata (`fidelity`, or `energy` and
+  `ergotropy` for battery tasks) against a replay of the unpadded part; the padded objective
+  is reported separately, because idle time under the drift and decay changes it.
+* `bounds`: the stored samples against the amplitude bound, which the replay would clip.
+* `solver`: a second propagation without dynamiqs, one `scipy.linalg.expm` per sample in double
+  precision (Lindblad generator for open models), compared on the state or on the map's
+  computational inputs.
+* `grid`: the pulse refined exactly onto a 2x and 4x finer grid.
+* `converter`: with `--bits`, the objective loss after rounding to the converter levels,
+  against `--converter-tol` (default `1e-4`).
+
+Each check ends as `pass`, `fail`, `skip` (compute limit, or a model without a jump-operator
+list), `n/a`, `info` or `error`. The overall status is `error`, then `fail`, then
+`incomplete` when an applicable check was skipped or not selected (`--check NAME`), and `pass`
+only when every applicable check ran and passed. Exit codes: 0 pass, 1 invalid input, 2 usage
+error, 3 fail or error, 4 incomplete. The tolerances are measured per model, precision and
+open or closed dynamics (`qenvs.verify.TOLERANCES`; measurements in
+`docs/design/pulse-verification.md`). The command runs in float64; in float32 the CR gate's map
+is reproduced only to about `1e-2`, so its float32 tolerances are loose. Truncation, the channel check with single input states,
+robustness and an independent QuTiP model are listed in every report as not implemented yet.
+
 ## What QEnvS does not do
 
 * **No AWG transfer function.** The pulse is the ideal envelope of the model. Bandwidth,

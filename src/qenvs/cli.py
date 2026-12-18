@@ -9,6 +9,7 @@ Designed to be read by humans and by coding agents alike::
     qenvs validate --model package.module:attr --json
     qenvs validate --model package.module:attr --reference package.module:ref_attr
     qenvs doctor --json
+    qenvs verify-pulse pulse.json --bits 12 --json
 
 Errors are reported as ``{"error": {"code": ..., "message": ...}}`` with exit code 1
 when ``--json`` is given.
@@ -121,6 +122,37 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if out["ok"] else 1
 
 
+def cmd_verify_pulse(args: argparse.Namespace) -> int:
+    """Replay a stored pulse and report each verification check."""
+    from qenvs.verify import EXIT_CODES
+
+    out = toolkit.verify_pulse_file(
+        args.pulse, bits=args.bits, converter_tol=args.converter_tol, checks=args.check
+    )
+    pulse = out["pulse"]
+    rows = [
+        f"task: {out['task_id']}  objective: {out['objective']}  precision: {out['precision']}",
+        f"samples: {pulse['n_samples']}  dt: {pulse['dt_ns']}  units: {pulse['units']}",
+        "",
+        f"{'check':16s} {'status':8s} {'error':>10s} {'tol':>8s}",
+    ]
+    for c in out["checks"]:
+        err = "" if c["error"] is None else f"{c['error']:10.2e}"
+        tol = "" if c["tolerance"] is None else toolkit.fmt_tol(c["tolerance"])
+        rows.append(f"{c['name']:16s} {c['status']:8s} {err:>10s} {tol:>8s}")
+        reason = c["details"].get("reason") or "; ".join(c["details"].get("problems", []))
+        if reason:
+            rows.append(f"  {reason}")
+    cov = out["coverage"]
+    rows += [
+        "",
+        f"overall: {out['status']}  ({cov['run']}/{cov['applicable']} applicable checks run)",
+        "not implemented yet: " + ", ".join(out["not_implemented"]),
+    ]
+    _emit(out, args.json, "\n".join(rows))
+    return EXIT_CODES[out["status"]]
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the argument parser."""
     from qenvs import __version__
@@ -168,6 +200,29 @@ def build_parser() -> argparse.ArgumentParser:
         "--markdown", action="store_true", help="Markdown report (as on the docs site)"
     )
     s.set_defaults(func=cmd_validate)
+
+    s = sub.add_parser(
+        "verify-pulse",
+        help="replay a stored pulse JSON file and verify it check by check",
+        description=(
+            "Exit code 0: pass, 1: invalid input, 2: usage error, 3: fail or error, 4: incomplete."
+        ),
+    )
+    s.add_argument("pulse", help="pulse JSON file (Pulse.to_json)")
+    s.add_argument("--bits", type=int, help="converter resolution for the converter check")
+    s.add_argument(
+        "--converter-tol",
+        type=float,
+        help="largest objective loss after rounding to --bits levels (default 1e-4)",
+    )
+    s.add_argument(
+        "--check",
+        action="append",
+        metavar="NAME",
+        help="run only this check (repeatable); the overall status is then at best incomplete",
+    )
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_verify_pulse)
 
     s = sub.add_parser("doctor", help="check installation, backend and optional extras")
     s.add_argument("--json", action="store_true")

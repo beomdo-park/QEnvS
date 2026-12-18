@@ -26,6 +26,9 @@ dependencies = [
     "dynamiqs>=0.3.6",
     "equinox>=0.11.10",
     "numpy>=1.26",
+    # scipy: qenvs.verify propagates pulses with scipy.linalg.expm, independently of
+    # dynamiqs. It adds nothing to an installation: jax already requires scipy>=1.14.
+    "scipy>=1.14",
 ]
 
 [project.scripts]
