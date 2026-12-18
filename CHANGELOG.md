@@ -20,10 +20,14 @@ suffix (`-vN`); a released task is never changed in place.
   `docs/design/finite-resolution-control.md`.
 - `qenvs.verify.verify_pulse` and `qenvs verify-pulse`: replay a stored pulse and report per
   check the measured error, the tolerance and a status (`record`, `recorded_value`, `bounds`,
-  `solver` with SciPy matrix exponentials and no dynamiqs code, `grid`, `converter`), with an
-  overall status that is never `pass` when an applicable check did not run. Tolerances are
-  measured per model, precision and open or closed dynamics. First of three stages of
-  `docs/design/pulse-verification.md`.
+  `solver` with SciPy matrix exponentials and no dynamiqs code, `grid`, `converter`). The
+  overall status is never `pass` when an applicable check did not run, could not be judged or
+  is not implemented yet (`stage_status` gives the verdict of the implemented checks).
+  Tolerances are measured per model, precision and open or closed dynamics
+  (`scripts/verify_tolerances.py`); unmeasured models and tolerances above the accuracy limit
+  are not passed. First of three stages of `docs/design/pulse-verification.md`.
+- `Pulse.from_actions` records the JAX `precision` (`'float64'` or `'float32'`) in the
+  metadata, which `verify_pulse` uses to choose the tolerance of a recorded objective.
 
 ### Changed
 

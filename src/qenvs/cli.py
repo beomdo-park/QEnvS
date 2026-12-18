@@ -140,14 +140,17 @@ def cmd_verify_pulse(args: argparse.Namespace) -> int:
         err = "" if c["error"] is None else f"{c['error']:10.2e}"
         tol = "" if c["tolerance"] is None else toolkit.fmt_tol(c["tolerance"])
         rows.append(f"{c['name']:16s} {c['status']:8s} {err:>10s} {tol:>8s}")
-        reason = c["details"].get("reason") or "; ".join(c["details"].get("problems", []))
-        if reason:
-            rows.append(f"  {reason}")
-    cov = out["coverage"]
+        d = c["details"]
+        for note in [d.get("reason"), *d.get("problems", []), *d.get("warnings", [])]:
+            if note:
+                rows.append(f"  {note}")
+    cov, stage = out["coverage"], out["stage_coverage"]
     rows += [
         "",
+        f"implemented checks: {out['stage_status']}  "
+        f"({stage['run']}/{stage['applicable']} applicable checks run)",
         f"overall: {out['status']}  ({cov['run']}/{cov['applicable']} applicable checks run)",
-        "not implemented yet: " + ", ".join(out["not_implemented"]),
+        "pending (not implemented yet): " + (", ".join(out["pending"]) or "none"),
     ]
     _emit(out, args.json, "\n".join(rows))
     return EXIT_CODES[out["status"]]
@@ -205,7 +208,9 @@ def build_parser() -> argparse.ArgumentParser:
         "verify-pulse",
         help="replay a stored pulse JSON file and verify it check by check",
         description=(
-            "Exit code 0: pass, 1: invalid input, 2: usage error, 3: fail or error, 4: incomplete."
+            "Exit code 0: pass, 1: invalid input, 2: usage error, 3: fail or error, 4: incomplete. "
+            "While acceptance checks of the design are not implemented yet, a pulse that passes "
+            "every implemented check is incomplete (exit 4) with stage_status pass."
         ),
     )
     s.add_argument("pulse", help="pulse JSON file (Pulse.to_json)")

@@ -302,13 +302,21 @@ class Pulse:
                 units that contradict the task raises ``ValueError``.
             **metadata: extra JSON-compatible provenance, e.g. ``fidelity=0.9999``.
 
-        The metadata always records the ``qenvs_version``, plus ``task_id`` and
-        ``task_kwargs`` when given. Float32 actions are widened to float64 exactly.
+        The metadata always records the ``qenvs_version`` and the JAX ``precision``
+        (``'float64'`` with x64, else ``'float32'``) in effect when the pulse is recorded, plus
+        ``task_id`` and ``task_kwargs`` when given; ``qenvs.verify`` compares a recorded
+        objective with the tolerance of that precision. Float32 actions are widened to float64
+        exactly.
         """
+        import jax
+
         from qenvs import __version__
 
         arr = np.asarray(actions, dtype=np.float64)
-        meta: dict[str, Any] = {"qenvs_version": __version__}
+        meta: dict[str, Any] = {
+            "qenvs_version": __version__,
+            "precision": "float64" if jax.config.jax_enable_x64 else "float32",
+        }
         model = ""
         task_units = None
         if task_id is not None:

@@ -19,6 +19,7 @@ import warnings
 from datetime import datetime
 
 import dynamiqs as dq
+import jax
 import numpy as np
 import pytest
 
@@ -333,6 +334,7 @@ def test_from_actions_task_units_channels_and_provenance():
     assert m["task_kwargs"] == {"horizon": 2}
     assert m["fidelity"] == 0.5
     assert m["qenvs_version"] == qenvs.__version__
+    assert m["precision"] == ("float64" if jax.config.jax_enable_x64 else "float32")
     # no task id: hardware units assumed, generic channel names; explicit overrides win
     q = Pulse.from_actions(np.zeros((2, 2)), 1.0)
     assert (q.units, q.channels) == ("rad/ns", ("u0", "u1"))

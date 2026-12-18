@@ -52,7 +52,8 @@ awg.to_npz("xgate_awg.npz")  # NumPy archive, no pickle
   dimensionless) and names the two controls of a `Transmon` task `('I', 'Q')`. Other tasks
   get `'u0'`, `'u1'`, ... Without a `task_id` the units default to `'rad/ns'` (assumed, not
   checked) unless you pass `units=`.
-* **Provenance** is kept in `pulse.metadata`: `task_id`, `task_kwargs`, `qenvs_version` and
+* **Provenance** is kept in `pulse.metadata`: `task_id`, `task_kwargs`, `qenvs_version`, the
+  JAX `precision` in effect when the pulse was recorded (`'float64'` or `'float32'`) and
   anything you add (`fidelity=...`). Metadata must be JSON-compatible; numpy scalars and
   arrays are converted, other objects (such as a dynamiqs `method`) raise `TypeError`
   naming the offending key. After `resample` the `task_kwargs` still describe the original
@@ -207,7 +208,8 @@ from qenvs.pulses import Pulse
 from qenvs.verify import verify_pulse
 
 report = verify_pulse(Pulse.from_json("x_gate.json"), bits=12)
-report.status  # "pass", "fail", "error" or "incomplete"
+report.stage_status  # verdict of the implemented checks: "pass", "fail", "error", "incomplete"
+report.status  # verdict against the whole design; "incomplete" while checks are pending
 report.check("solver").error  # measured error of one check
 ```
 
@@ -215,28 +217,47 @@ The environment is rebuilt from `metadata['task_id']` and `metadata['task_kwargs
 horizon and step taken from the pulse; pass `env=` for a custom model. The checks of this
 version:
 
-* `record`: the task settings against the samples, with resampling and padding verified (the
-  padded tail must be zero, the unpadded length must match the task).
+* `record`: the task settings against the samples, with resampling and padding verified
+  against the samples (each resampled block repeats one sample, the padded tail is zero, the
+  unpadded length matches the task); malformed records fail instead of being corrected.
+  Channel names that differ from the task's are reported as a warning, since channels are
+  replayed by position.
 * `recorded_value`: the objective stored in the metadata (`fidelity`, or `energy` and
   `ergotropy` for battery tasks) against a replay of the unpadded part; the padded objective
-  is reported separately, because idle time under the drift and decay changes it.
+  is reported separately, because idle time under the drift and decay changes it. A value
+  recorded in the precision of the replay is held to that precision's tolerance, one
+  recorded in the other precision to the measured float32 against float64 difference; when
+  `metadata['precision']` is absent, an error between the two is reported as `info`.
 * `bounds`: the stored samples against the amplitude bound, which the replay would clip.
 * `solver`: a second propagation without dynamiqs, one `scipy.linalg.expm` per sample in double
   precision (Lindblad generator for open models), compared on the state or on the map's
-  computational inputs.
+  computational inputs, with the env's result also checked for norm, trace, Hermiticity or
+  isometry.
 * `grid`: the pulse refined exactly onto a 2x and 4x finer grid.
 * `converter`: with `--bits`, the objective loss after rounding to the converter levels,
-  against `--converter-tol` (default `1e-4`).
+  against `--converter-tol` (default `1e-4`, a budget for fidelity; for battery tasks the
+  loss is in energy units and the default is not calibrated to them).
 
-Each check ends as `pass`, `fail`, `skip` (compute limit, or a model without a jump-operator
-list), `n/a`, `info` or `error`. The overall status is `error`, then `fail`, then
-`incomplete` when an applicable check was skipped or not selected (`--check NAME`), and `pass`
-only when every applicable check ran and passed. Exit codes: 0 pass, 1 invalid input, 2 usage
-error, 3 fail or error, 4 incomplete. The tolerances are measured per model, precision and
-open or closed dynamics (`qenvs.verify.TOLERANCES`; measurements in
-`docs/design/pulse-verification.md`). The command runs in float64; in float32 the CR gate's map
-is reproduced only to about `1e-2`, so its float32 tolerances are loose. Truncation, the channel check with single input states,
-robustness and an independent QuTiP model are listed in every report as not implemented yet.
+Each check ends as `pass`, `fail`, `skip` (compute limit, a model without a jump-operator
+list, or a tolerance above the accuracy limit), `n/a`, `info` (no tolerance to judge by) or
+`error` (including any non-finite result; the report never contains NaN). The verdict of the
+implemented checks, `stage_status`, is `error`, then `fail`, then `incomplete` when an
+applicable check was skipped, unjudged or not selected (`--check NAME`), and `pass` only when
+every applicable check ran and passed. The overall `status` is the same verdict against the
+whole design: truncation, the channel check with single input states and an independent
+QuTiP model are not implemented yet, so while any of them applies to the pulse (`pending` in
+the report) a pulse that passes every implemented check is `incomplete`. Exit codes follow
+the overall status: 0 pass, 1 invalid input, 2 usage error, 3 fail or error, 4 incomplete.
+
+Tolerances are measured per model, precision and open or closed dynamics
+(`qenvs.verify.TOLERANCES`; measurements in `docs/design/pulse-verification.md`, repeated by
+`scripts/verify_tolerances.py`). A model that was not measured gets no tolerance: its checks
+report the error as `info` unless you pass `tolerances={"solver": ..., "grid": ...,
+"recorded_value": ...}`. A tolerance above `accuracy_limit` (default `1e-4`) is not used to
+pass: the check reports `skip` and advises float64. The command runs in float64; in float32
+the CR gate's map is reproduced only to about `1e-2`, so float32 verification of CR pulses
+ends `incomplete`; so does `solver` for the open Dicke battery, whose ODE replay is accurate to
+about `2e-5` in units of energy (an energy-scaled limit for battery tasks comes later).
 
 ## What QEnvS does not do
 
