@@ -196,7 +196,7 @@ the explicit kwargs (agreement 1e-13).
 
 `qenvs verify-pulse` replays a pulse file and reports, per check, the measured error, the
 tolerance and a status. It answers whether the stored result is reproduced and independent of
-the numerics; it does not judge the pulse (a pulse with fidelity 0.5 that replays exactly
+the numerics, the truncation and the model's conventions; it does not judge the pulse (a pulse with fidelity 0.5 that replays exactly
 passes).
 
 ```bash
@@ -234,6 +234,24 @@ version:
   computational inputs, with the env's result also checked for norm, trace, Hermiticity or
   isometry.
 * `grid`: the pulse refined exactly onto a 2x and 4x finer grid.
+* `truncation`: gate tasks on transmons replayed with one and two more levels per transmon.
+  The fidelity, the map on the computational subspace and the leakage must change by less
+  than the accuracy limit from the task's cut to the next, and the change must not grow at
+  the cut after that. Large leakage with a converged result passes. The report also gives
+  the largest leakage and the largest population of the top kept level inside the pulse, on
+  a sub-grid refined until they converge. The CR reference pulse fails at the default 3
+  levels: its fidelity changes by `3.6e-4` at 4 levels and by `2e-6` from 4 to 5, so use
+  `levels=4` when the CR result must hold to `1e-4`.
+* `quantum_channel`: gate tasks. Each input state (the 6 Pauli eigenstates for one qubit,
+  the 60 stabiliser states for two) is evolved on its own and compared, before any
+  averaging, with the env's map applied to it; the average of the state fidelities, which
+  equals the average gate fidelity including leakage, is compared with the env's fidelity.
+* `independent_model`: the pulse replayed in QuTiP on a model written from the model page
+  with explicit matrices (Hamiltonian, collapse operators, initial state, target), so a wrong
+  operator, sign or channel order in the replayed model fails. Implemented for
+  `qubit/StateTransfer-v0`, `qubit/LandauZener-v0`, `transmon/XGate-v0`,
+  `transmon/SXGate-v0` and `transmon/CRGate-v0`; it needs QuTiP (`qenvs[dev]`), and without
+  it the check is `skip`, never a pass.
 * `converter`: with `--bits`, the objective loss after rounding to the converter levels,
   against `--converter-tol` (default `1e-4`, a budget for fidelity; for battery tasks the
   loss is in energy units and the default is not calibrated to them).
@@ -244,9 +262,9 @@ list, or a tolerance above the accuracy limit), `n/a`, `info` (no tolerance to j
 implemented checks, `stage_status`, is `error`, then `fail`, then `incomplete` when an
 applicable check was skipped, unjudged or not selected (`--check NAME`), and `pass` only when
 every applicable check ran and passed. The overall `status` is the same verdict against the
-whole design: truncation, the channel check with single input states and an independent
-QuTiP model are not implemented yet, so while any of them applies to the pulse (`pending` in
-the report) a pulse that passes every implemented check is `incomplete`. Exit codes follow
+whole design: the Dicke truncation (`n_max`) and the independent models of the other tasks
+are not implemented yet, so while either applies to the pulse (`pending` in the report) a
+pulse that passes every implemented check is `incomplete`. Exit codes follow
 the overall status: 0 pass, 1 invalid input, 2 usage error, 3 fail or error, 4 incomplete.
 
 Tolerances are measured per model, precision and open or closed dynamics
@@ -254,9 +272,11 @@ Tolerances are measured per model, precision and open or closed dynamics
 `scripts/verify_tolerances.py`). A model that was not measured gets no tolerance: its checks
 report the error as `info` unless you pass `tolerances={"solver": ..., "grid": ...,
 "recorded_value": ...}`. A tolerance above `accuracy_limit` (default `1e-4`) is not used to
-pass: the check reports `skip` and advises float64. The command runs in float64; in float32
-the CR gate's map is reproduced only to about `1e-2`, so float32 verification of CR pulses
-ends `incomplete`; so does `solver` for the open Dicke battery, whose ODE replay is accurate to
+pass: the check reports `skip` and advises float64. `quantum_channel` and
+`independent_model` use the `solver` tolerance; `truncation` is a physical verdict against
+the accuracy limit, with the `grid` tolerance as the numerical floor below which a growing
+change counts as round-off. The command runs in float64; in float32 the CR gate's map is
+reproduced only to about `1e-2`, so float32 verification of CR pulses ends `incomplete`; so does `solver` for the open Dicke battery, whose ODE replay is accurate to
 about `2e-5` in units of energy (an energy-scaled limit for battery tasks comes later).
 
 ## What QEnvS does not do

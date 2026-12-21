@@ -372,3 +372,59 @@ After the stage-1 review:
   path casts them the same way.
 - The converter's `on_levels` allows float32 rounding; the converter's loss for battery
   objectives is in energy units and its default budget is not calibrated to them (stage 3).
+
+Stage 2.
+
+**Scope.** `truncation` for gate tasks on models with `levels` (`Transmon`, `TwoTransmon`),
+`quantum_channel` for gate tasks, and `independent_model` for `qubit/StateTransfer-v0`,
+`qubit/LandauZener-v0`, `transmon/XGate-v0`, `transmon/SXGate-v0` and `transmon/CRGate-v0`
+(`qenvs.verify.PAGES`). The Dicke cut (`n_max`) and the independent models of the other
+tasks stay pending until the third stage, with the battery objectives.
+
+**Reference pulses.** In float64 the reference pulses of the X and SX gates, closed and with
+`T1 = 50 us, T2 = 40 us`, pass every check, so they verify as `pass` (exit code 0). From 3 to
+4 levels their fidelity changes by `1.0e-7` (X) and `5.0e-9` (SX); the largest change on the
+computational subspace is `5.5e-5`, an entry of the open X gate's superoperator. The CR
+reference pulse fails `truncation` at the task's default cut of 3 levels: its fidelity
+changes by `3.6e-4` from 3 to 4 levels (leakage by `2.5e-4`) and by `2.0e-6` from 4 to 5, so
+the result is converged at 4 levels and not at 3. This is a property of the task's default
+truncation, not a false alarm; the task is released and is not changed here. The largest
+leakage inside the CR pulse is `8.4e-3` (the final leakage is `1.3e-4`).
+
+**Deviations, with reasons.**
+
+- `truncation` is judged against the accuracy limit. The design asks the change to be
+  "within tolerance" without fixing one; a truncation change is a physical error of the
+  model, not a numerical error of the replay, so a tolerance measured on the reference
+  pulses would only repeat their own change. The `grid` tolerance of the model and
+  precision is the numerical floor: the change to the second cut may exceed the first one
+  only within that floor, since two round-off-level changes are not ordered. A model
+  without a measured floor reports `info` unless `tolerances['grid']` is given: in float32
+  an unmeasured transmon showed `5e-7` then `3.6e-6`, round-off that would otherwise read as
+  a change growing with the cut.
+- On the computational subspace a unitary block loses norm to leakage, so `truncation`
+  normalises the overlap by the norms of the two blocks
+  (`1 - |Tr(A^dag B)| / sqrt(Tr(A^dag A) Tr(B^dag B))`); the plain overlap of the design's
+  table gave `4.4e-6` between two equal blocks of the X gate, its leakage. The leakage
+  change is compared separately. Superoperator blocks keep the largest entry of the
+  difference, which is first order in a phase where the unitary overlap is second order.
+- `quantum_channel` and `independent_model` use the `solver` tolerance: both compare the
+  env's replay with an exact piecewise-constant propagation, as `solver` does, so no new
+  table was measured. They were checked on the held-out pulses (below).
+- `independent_model` propagates with QuTiP's `liouvillian` and `Qobj.expm`, one exponential
+  per sample, exact for piecewise-constant controls; the check is meant to catch model
+  conventions, and the integration is covered by `solver`. The operators, collapse
+  operators, initial states and targets are written from the model pages; the parameter
+  values are read from the documented task's model (`make(task_id, **task_kwargs).model`),
+  so a caller's `env` whose model differs from the task fails. Its tolerance is the one of
+  the documented model, so a replaced model of another class is judged and not reported as
+  unmeasured.
+- The average gate fidelity of `independent_model` is the mean of the state fidelities
+  over the 2-design of `quantum_channel`, not the closed formula of `qenvs.gates`, so a
+  wrong fidelity formula would also be visible; the two agree to `2e-14` on the CR
+  reference pulse, which leaks.
+- The peak leakage and top-level population are evaluated with SciPy at the task's cut, on
+  `m = 1, 2, 4, 8, 16` steps per sample until both change by less than 1%; the X and SX
+  reference pulses converge at `m = 2` and the CR pulse at `m = 4`.
+- With dissipation, `truncation` of the CR gate replays a 625-dimensional superoperator at 5
+  levels and takes about 90 s on 4 cores.
