@@ -272,8 +272,8 @@ Tolerances are measured per model, precision and open or closed dynamics
 `scripts/verify_tolerances.py`). A model that was not measured gets no tolerance: its checks
 report the error as `info` unless you pass `tolerances={"solver": ..., "grid": ...,
 "recorded_value": ...}`. A tolerance above `accuracy_limit` (default `1e-4`) is not used to
-pass: the check reports `skip` and advises float64. `quantum_channel` and
-`independent_model` use the `solver` tolerance; `truncation` is a physical verdict against
+pass: the check reports `skip` and advises float64. `quantum_channel` has its own measured
+tolerance, `independent_model` uses the `solver` one, and `truncation` is a physical verdict against
 the accuracy limit, with the `grid` tolerance as the numerical floor below which a growing
 change counts as round-off. The command runs in float64; in float32 the CR gate's map is
 reproduced only to about `1e-2`, so float32 verification of CR pulses ends `incomplete`; so does `solver` for the open Dicke battery, whose ODE replay is accurate to

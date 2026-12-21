@@ -408,9 +408,22 @@ leakage inside the CR pulse is `8.4e-3` (the final leakage is `1.3e-4`).
   table gave `4.4e-6` between two equal blocks of the X gate, its leakage. The leakage
   change is compared separately. Superoperator blocks keep the largest entry of the
   difference, which is first order in a phase where the unitary overlap is second order.
-- `quantum_channel` and `independent_model` use the `solver` tolerance: both compare the
-  env's replay with an exact piecewise-constant propagation, as `solver` does, so no new
-  table was measured. They were checked on the held-out pulses (below).
+- `independent_model` uses the `solver` tolerance: it compares the env's replay with an
+  exact piecewise-constant propagation in the same distances as `solver`. `quantum_channel`
+  first did the same and failed on held-out pulses: in float32 three random CR pulses
+  reached `1.6e-2` against the `solver` tolerance `5e-3`, because the trace distance of the
+  output states is first order in an error of the map, where the overlap distance of a
+  closed gate is second order. Its tolerance is now measured per model and precision on the
+  calibration pulses of stage 1 and set by the same rule:
+
+  | model | dynamics | measured f64 | tolerance f64 | measured f32 | tolerance f32 |
+  |---|---|---|---|---|---|
+  | Transmon | closed | 4.0e-15 | 1e-10 | 4.5e-06 | 5e-5 |
+  | Transmon | open | 2.8e-15 | 1e-10 | 5.9e-06 | 1e-4 |
+  | TwoTransmon | closed | 2.1e-11 | 5e-10 | 2.9e-02 | 5e-1 |
+  | TwoTransmon | open | 1.5e-11 | 2e-10 | 1.2e-02 | 2e-1 |
+
+  The float32 CR tolerances are above the accuracy limit, so the check reports `skip` there.
 - `independent_model` propagates with QuTiP's `liouvillian` and `Qobj.expm`, one exponential
   per sample, exact for piecewise-constant controls; the check is meant to catch model
   conventions, and the integration is covered by `solver`. The operators, collapse
@@ -428,3 +441,12 @@ leakage inside the CR pulse is `8.4e-3` (the final leakage is `1.3e-4`).
   reference pulses converge at `m = 2` and the CR pulse at `m = 4`.
 - With dissipation, `truncation` of the CR gate replays a 625-dimensional superoperator at 5
   levels and takes about 90 s on 4 cores.
+
+**Held-out pulses.** The held-out pulses of stage 1 (seven kinds, 70 pulses per precision
+over the five tasks with a page, closed and open) were replayed with the shipped tables.
+`quantum_channel` and `independent_model` did not fail on any of them; the largest error
+was 0.15 of its tolerance in float64 and 0.16 in float32. `truncation` failed on all 42
+transmon pulses in float64: random, bang-bang, spiked and sine pulses at the bound populate
+the second excited level, and their results change by more than `1e-4` with the cut. In
+float32 it agreed with float64 on every pulse except the seven open CR pulses, where the
+`grid` floor `2e-4` is above the accuracy limit and the check reports `skip`.

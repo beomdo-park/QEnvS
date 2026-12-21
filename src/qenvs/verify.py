@@ -100,7 +100,7 @@ BOUND_RTOL = float(np.finfo(np.float32).eps)
 DT_RTOL = 1e-9
 
 #: Version of the tolerance tables below, reported with every result.
-TOLERANCE_TABLE = "2026-12-18"
+TOLERANCE_TABLE = "2026-12-21"
 
 # Numerical tolerances of ``solver`` and ``grid`` by precision and model (``Model`` closed,
 # ``Model:open`` with dissipation), measured for every registered task at its default kwargs and
@@ -110,10 +110,13 @@ TOLERANCE_TABLE = "2026-12-18"
 # spike and asymmetric channels. Each value is ten times the largest measured error, rounded up
 # to 1, 2 or 5 times a power of ten, and at least 1e-10 (float64) or 1e-5 (float32). The
 # measured errors, and a check on other pulses, are in the design's implementation notes;
-# ``scripts/verify_tolerances.py`` repeats the measurement. ``None``: not measured (the local
-# Dicke battery has no jump-operator list for ``solver``). A model without an entry gets no
-# tolerance: its checks report the measured error as ``info`` unless the caller gives
-# ``tolerances``.
+# ``scripts/verify_tolerances.py`` repeats the measurement. ``quantum_channel`` (gate models
+# only) was measured the same way on the same pulses (``measure2 calibration``); it compares
+# output states by trace distance, which is first order in an error of the map where the
+# overlap distance of ``solver`` is second order, so it has its own tolerance. ``None``: not
+# measured (the local Dicke battery has no jump-operator list for ``solver``). A model
+# without an entry gets no tolerance: its checks report the measured error as ``info``
+# unless the caller gives ``tolerances``.
 TOLERANCES: dict[str, dict[str, dict[str, float | None]]] = {
     "float64": {
         "DickeBattery": {"solver": 5e-5, "grid": 5e-5},
@@ -125,12 +128,12 @@ TOLERANCES: dict[str, dict[str, dict[str, float | None]]] = {
         "LandauZener:open": {"solver": 5e-5, "grid": 5e-5},
         "QubitBattery": {"solver": 5e-10, "grid": 5e-10},
         "QubitBattery:open": {"solver": 1e-8, "grid": 1e-8},
-        "Transmon": {"solver": 1e-10, "grid": 1e-10},
-        "Transmon:open": {"solver": 1e-10, "grid": 1e-10},
+        "Transmon": {"solver": 1e-10, "grid": 1e-10, "quantum_channel": 1e-10},
+        "Transmon:open": {"solver": 1e-10, "grid": 1e-10, "quantum_channel": 1e-10},
         "TwoLevel": {"solver": 5e-10, "grid": 5e-10},
         "TwoLevel:open": {"solver": 1e-8, "grid": 1e-8},
-        "TwoTransmon": {"solver": 1e-10, "grid": 1e-10},
-        "TwoTransmon:open": {"solver": 1e-10, "grid": 1e-10},
+        "TwoTransmon": {"solver": 1e-10, "grid": 1e-10, "quantum_channel": 5e-10},
+        "TwoTransmon:open": {"solver": 1e-10, "grid": 1e-10, "quantum_channel": 2e-10},
     },
     "float32": {
         "DickeBattery": {"solver": 5e-5, "grid": 5e-5},
@@ -142,12 +145,12 @@ TOLERANCES: dict[str, dict[str, dict[str, float | None]]] = {
         "LandauZener:open": {"solver": 5e-5, "grid": 5e-5},
         "QubitBattery": {"solver": 1e-5, "grid": 2e-5},
         "QubitBattery:open": {"solver": 1e-5, "grid": 1e-5},
-        "Transmon": {"solver": 1e-5, "grid": 5e-5},
-        "Transmon:open": {"solver": 5e-5, "grid": 1e-4},
+        "Transmon": {"solver": 1e-5, "grid": 5e-5, "quantum_channel": 5e-5},
+        "Transmon:open": {"solver": 5e-5, "grid": 1e-4, "quantum_channel": 1e-4},
         "TwoLevel": {"solver": 1e-5, "grid": 2e-5},
         "TwoLevel:open": {"solver": 1e-5, "grid": 1e-5},
-        "TwoTransmon": {"solver": 5e-3, "grid": 1e-4},
-        "TwoTransmon:open": {"solver": 1e-1, "grid": 2e-4},
+        "TwoTransmon": {"solver": 5e-3, "grid": 1e-4, "quantum_channel": 5e-1},
+        "TwoTransmon:open": {"solver": 1e-1, "grid": 2e-4, "quantum_channel": 2e-1},
     },
 }
 
@@ -181,7 +184,7 @@ def _model_key(model: object) -> str:
 def measured_tolerances(model: object, precision: str | None = None) -> dict[str, float | None]:
     """Measured tolerances for ``model`` (an instance or a key of :data:`TOLERANCES`).
 
-    Returns ``solver``, ``grid``, ``recorded_value`` (same precision) and
+    Returns ``solver``, ``grid``, ``quantum_channel``, ``recorded_value`` (same precision) and
     ``recorded_value_cross`` (other precision); ``None`` where nothing was measured.
     """
     key = model if isinstance(model, str) else _model_key(model)
@@ -191,6 +194,7 @@ def measured_tolerances(model: object, precision: str | None = None) -> dict[str
     return {
         "solver": row.get("solver"),
         "grid": grid,
+        "quantum_channel": row.get("quantum_channel"),
         "recorded_value": grid,
         "recorded_value_cross": None if grid is None or cross is None else max(grid, cross),
     }
@@ -1493,8 +1497,10 @@ def verify_pulse(
         converter_tol: largest objective loss after rounding that ``converter`` accepts.
         checks: names of the checks to run (default: all of :data:`CHECKS`). Running a
             subset gives the overall status ``incomplete`` at best.
-        tolerances: tolerances for ``solver``, ``grid`` and ``recorded_value`` that replace the
-            measured ones (needed for a model that was not measured).
+        tolerances: tolerances for ``solver``, ``grid``, ``recorded_value`` and
+            ``quantum_channel`` that replace the measured ones (needed for a model that was
+            not measured). ``independent_model`` uses the ``solver`` one and ``truncation``
+            takes the ``grid`` one as its numerical floor.
         accuracy_limit: largest tolerance a check may use and still pass; above it the check
             reports ``skip`` and advises float64.
 
@@ -1529,8 +1535,8 @@ def verify_pulse(
             raise ValueError(msg)
     given = dict(tolerances or {})
     for name, value in given.items():
-        if name not in ("solver", "grid", "recorded_value"):
-            msg = f"tolerances takes solver, grid and recorded_value, got {name!r}"
+        if name not in ("solver", "grid", "recorded_value", "quantum_channel"):
+            msg = f"tolerances takes solver, grid, recorded_value and quantum_channel, got {name!r}"
             raise ValueError(msg)
         if not (math.isfinite(value) and value >= 0):
             msg = f"tolerances[{name!r}] must be a finite number >= 0, got {value!r}"
@@ -1548,7 +1554,9 @@ def verify_pulse(
         "solver": lambda: _check_solver(r, given.get("solver", tol["solver"]), lim),
         "grid": lambda: _check_grid(r, given.get("grid", tol["grid"]), lim),
         "truncation": lambda: _check_truncation(r, given.get("grid", tol["grid"]), lim),
-        "quantum_channel": lambda: _check_channel(r, given.get("solver", tol["solver"]), lim),
+        "quantum_channel": lambda: _check_channel(
+            r, given.get("quantum_channel", tol["quantum_channel"]), lim
+        ),
         "converter": lambda: _check_converter(r, bits, converter_tol),
         "independent_model": lambda: _check_independent(r, given.get("solver"), lim, prec),
     }
@@ -1568,13 +1576,12 @@ def verify_pulse(
             details = {**details, "reason": "non-finite value in the measured results"}
             res = dataclasses.replace(res, status="error")
         res = dataclasses.replace(res, error=error, details=details)
-        key = {"quantum_channel": "solver"}.get(name, name)
         if (
-            key in ("recorded_value", "solver", "grid")
+            name in ("recorded_value", "solver", "grid", "quantum_channel")
             and res.tolerance is not None
             and "tolerance_source" not in res.details
         ):
-            source = "given" if key in given else "measured" if measured else None
+            source = "given" if name in given else "measured" if measured else None
             res = dataclasses.replace(res, details={**res.details, "tolerance_source": source})
         results.append(dataclasses.replace(res, seconds=time.perf_counter() - t0))
 

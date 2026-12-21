@@ -447,7 +447,10 @@ def test_unmeasured_model_is_not_a_pass(xgate, monkeypatch):
     unjudged = ("recorded_value", "solver", "grid", "truncation", "quantum_channel")
     assert {statuses(report)[c] for c in unjudged} == {"info"}
     assert report.stage_status == "incomplete"
-    given = verify_pulse(xgate, tolerances={"solver": 1e-5, "grid": 1e-5, "recorded_value": 1e-5})
+    given = verify_pulse(
+        xgate,
+        tolerances={"solver": 1e-5, "grid": 1e-5, "recorded_value": 1e-5, "quantum_channel": 1e-5},
+    )
     assert given.stage_status == "pass"
     assert given.check("solver").details["tolerance_source"] == "given"
 

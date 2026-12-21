@@ -12,11 +12,16 @@ tolerances; on them the script counts checks that fail (false failures).
     python scripts/verify_tolerances.py measure holdout hold64.jsonl
     python scripts/verify_tolerances.py falsefail hold64.jsonl
 
-The checks of the second stage (``quantum_channel`` and ``independent_model``, which use the
-``solver`` tolerance, and ``truncation``, a physical verdict against the accuracy limit) are
-measured on the tasks they apply to with ``measure2``; ``falsefail2`` counts numerical
+The checks of the second stage (``quantum_channel``, with its own tolerance measured on the
+calibration pulses, ``independent_model``, which uses the ``solver`` tolerance, and
+``truncation``, a physical verdict against the accuracy limit) are measured on the tasks they
+apply to with ``measure2``; ``falsefail2`` counts numerical
 failures and the pulses whose float32 ``truncation`` verdict differs from float64::
 
+    python scripts/verify_tolerances.py measure2 calibration ch64.jsonl quantum_channel
+    JAX_ENABLE_X64=0 python scripts/verify_tolerances.py measure2 calibration ch32.jsonl \
+        quantum_channel
+    python scripts/verify_tolerances.py table ch64.jsonl ch32.jsonl
     python scripts/verify_tolerances.py measure2 holdout s2hold64.jsonl
     JAX_ENABLE_X64=0 python scripts/verify_tolerances.py measure2 holdout s2hold32.jsonl
     python scripts/verify_tolerances.py falsefail2 s2hold32.jsonl s2hold64.jsonl
@@ -98,13 +103,14 @@ def pulses(which: str, env, spec) -> dict[str, tuple[np.ndarray, dict]]:
     }
 
 
-def measure(which: str, path: str, stage: str = "1") -> None:
+def measure(which: str, path: str, stage: str = "1", only: str | None = None) -> None:
     """Write one JSON line per task configuration and pulse: solver and grid results.
 
-    With ``stage="2"``: the checks of the second stage, on the tasks with a page.
+    With ``stage="2"``: the checks of the second stage, on the tasks with a page; ``only`` is a
+    comma-separated subset of them.
     """
     prec = "float64" if jax.config.jax_enable_x64 else "float32"
-    checks = ["solver", "grid"] if stage == "1" else STAGE2
+    checks = ["solver", "grid"] if stage == "1" else (only.split(",") if only else STAGE2)
     with Path(path).open("w") as f:
         for tid, spec in sorted(registry.items()):
             if stage == "2" and tid not in PAGES:
@@ -123,8 +129,8 @@ def measure(which: str, path: str, stage: str = "1") -> None:
                     if which == "calibration" and label == "rand0":
                         variants.append(("rand0_padded", p.pad(n_samples=int(1.5 * len(a)))))
                     for lab, q in variants:
-                        # stage 1 measures with no accuracy limit; stage 2 judges as shipped
-                        limit = {"accuracy_limit": 1.0} if stage == "1" else {}
+                        # calibration measures with no accuracy limit; held out judges as shipped
+                        limit = {"accuracy_limit": 1.0} if which == "calibration" else {}
                         rep = verify_pulse(q, checks=checks, **limit)
                         row = {"prec": prec, "task": tid, "key": key, "pulse": lab}
                         for c in rep.checks:
@@ -152,12 +158,12 @@ def table(path64: str, path32: str) -> None:
     worst: dict[tuple[str, str, str], float] = {}
     objective: dict[tuple[str, str, str], dict[str, float]] = {}
     for r in rows:
-        for check in ("solver", "grid"):
-            err = r[check][1]
+        for check in ("solver", "grid", "quantum_channel"):
+            err = r.get(check, [None, None])[1]
             if err is not None:
                 k = (r["prec"], r["key"], check)
                 worst[k] = max(worst.get(k, 0.0), err)
-        if r["objective"] is not None:
+        if r.get("objective") is not None:
             objective.setdefault((r["task"], r["key"], r["pulse"]), {})[r["prec"]] = r["objective"]
     cross: dict[str, float] = {}
     for (_, key, _), v in objective.items():
@@ -187,9 +193,9 @@ def falsefail(path: str) -> None:
         print(" ", r)
 
 
-def measure2(which: str, path: str) -> None:
+def measure2(which: str, path: str, only: str | None = None) -> None:
     """``measure`` for the checks of the second stage."""
-    measure(which, path, stage="2")
+    measure(which, path, stage="2", only=only)
 
 
 def falsefail2(path: str, path64: str | None = None) -> None:
