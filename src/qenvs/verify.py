@@ -2,15 +2,17 @@
 
 :func:`verify_pulse` replays a :class:`~qenvs.pulses.Pulse` and reports, per check, the
 measured error, the tolerance and a status. A passing report means the stored pulse is
-reproduced and its result does not depend on the numerics or the representation that the
-checks cover; it does not mean the pulse is good (a pulse with fidelity 0.5 that replays
-exactly passes).
+reproduced and its result does not depend on the numerics, the truncation or the
+representation that the checks cover; it does not mean the pulse is good (a pulse with
+fidelity 0.5 that replays exactly passes).
 
-Checks of this version: ``record``, ``recorded_value``, ``bounds``, ``solver``, ``grid`` and
-``converter``. ``truncation``, ``quantum_channel``, ``robustness`` and ``independent_model``
-are listed in the report as not implemented yet. The acceptance checks among them that apply
-to the pulse are listed as pending, and the overall status stays ``incomplete`` while any is
-pending; ``stage_status`` gives the verdict of the implemented checks alone.
+Checks of this version: ``record``, ``recorded_value``, ``bounds``, ``solver``, ``grid``,
+``truncation``, ``quantum_channel``, ``converter`` and ``independent_model``. ``robustness``
+is not implemented yet. ``truncation`` is implemented for gate tasks on transmon models
+(``levels``) and ``independent_model`` for the tasks in :data:`PAGES`; where either applies
+but is not implemented (the Dicke cut ``n_max``, the other tasks) it is listed as pending and
+the overall status stays ``incomplete``; ``stage_status`` gives the verdict of the
+implemented checks alone.
 
 The ``solver`` check propagates the pulse a second time without dynamiqs: one
 ``scipy.linalg.expm`` per sample in double precision, from the model's ``drift()``,
@@ -20,6 +22,11 @@ the column-stacking convention of :mod:`qenvs.gates` (``vec(rho)[i + d j] = rho[
 
     L = -i (I kron H - H^T kron I)
         + sum_k [conj(L_k) kron L_k - (1/2) I kron L_k^dag L_k - (1/2) (L_k^dag L_k)^T kron I]
+
+``independent_model`` replays the pulse in QuTiP on a model written from the model page with
+explicit matrices (Hamiltonian, collapse operators, initial state, target, basis order and
+units), not converted from the model's operators, so a wrong operator, sign or channel order
+in the model is visible.
 """
 
 from __future__ import annotations
@@ -43,19 +50,24 @@ from qenvs.registry import make
 SCHEMA = "qenvs.verification/v1"
 
 #: Checks implemented in this version, in the order they run.
-CHECKS: tuple[str, ...] = ("record", "recorded_value", "bounds", "solver", "grid", "converter")
-
-#: Checks of the design that this version does not implement yet (never counted as passed).
-NOT_IMPLEMENTED: tuple[str, ...] = (
+CHECKS: tuple[str, ...] = (
+    "record",
+    "recorded_value",
+    "bounds",
+    "solver",
+    "grid",
     "truncation",
     "quantum_channel",
-    "robustness",
+    "converter",
     "independent_model",
 )
 
-#: Acceptance checks of the design that this version does not implement yet (``robustness``
-#: is reported without a tolerance and is not one). Applicable ones are listed as pending.
-PENDING_ACCEPTANCE: tuple[str, ...] = ("truncation", "quantum_channel", "independent_model")
+#: Checks of the design that this version does not implement yet (never counted as passed).
+NOT_IMPLEMENTED: tuple[str, ...] = ("robustness",)
+
+#: Acceptance checks that this version implements for some models only. Where one applies to
+#: the pulse but is not implemented for its model or task, it is listed as pending and not run.
+PENDING_ACCEPTANCE: tuple[str, ...] = ("truncation", "independent_model")
 
 STATUSES: tuple[str, ...] = ("pass", "fail", "skip", "n/a", "info", "error")
 
@@ -88,7 +100,7 @@ BOUND_RTOL = float(np.finfo(np.float32).eps)
 DT_RTOL = 1e-9
 
 #: Version of the tolerance tables below, reported with every result.
-TOLERANCE_TABLE = "2026-12-18"
+TOLERANCE_TABLE = "2026-12-21"
 
 # Numerical tolerances of ``solver`` and ``grid`` by precision and model (``Model`` closed,
 # ``Model:open`` with dissipation), measured for every registered task at its default kwargs and
@@ -98,10 +110,13 @@ TOLERANCE_TABLE = "2026-12-18"
 # spike and asymmetric channels. Each value is ten times the largest measured error, rounded up
 # to 1, 2 or 5 times a power of ten, and at least 1e-10 (float64) or 1e-5 (float32). The
 # measured errors, and a check on other pulses, are in the design's implementation notes;
-# ``scripts/verify_tolerances.py`` repeats the measurement. ``None``: not measured (the local
-# Dicke battery has no jump-operator list for ``solver``). A model without an entry gets no
-# tolerance: its checks report the measured error as ``info`` unless the caller gives
-# ``tolerances``.
+# ``scripts/verify_tolerances.py`` repeats the measurement. ``quantum_channel`` (gate models
+# only) was measured the same way on the same pulses (``measure2 calibration``); it compares
+# output states by trace distance, which is first order in an error of the map where the
+# overlap distance of ``solver`` is second order, so it has its own tolerance. ``None``: not
+# measured (the local Dicke battery has no jump-operator list for ``solver``). A model
+# without an entry gets no tolerance: its checks report the measured error as ``info``
+# unless the caller gives ``tolerances``.
 TOLERANCES: dict[str, dict[str, dict[str, float | None]]] = {
     "float64": {
         "DickeBattery": {"solver": 5e-5, "grid": 5e-5},
@@ -113,12 +128,12 @@ TOLERANCES: dict[str, dict[str, dict[str, float | None]]] = {
         "LandauZener:open": {"solver": 5e-5, "grid": 5e-5},
         "QubitBattery": {"solver": 5e-10, "grid": 5e-10},
         "QubitBattery:open": {"solver": 1e-8, "grid": 1e-8},
-        "Transmon": {"solver": 1e-10, "grid": 1e-10},
-        "Transmon:open": {"solver": 1e-10, "grid": 1e-10},
+        "Transmon": {"solver": 1e-10, "grid": 1e-10, "quantum_channel": 1e-10},
+        "Transmon:open": {"solver": 1e-10, "grid": 1e-10, "quantum_channel": 1e-10},
         "TwoLevel": {"solver": 5e-10, "grid": 5e-10},
         "TwoLevel:open": {"solver": 1e-8, "grid": 1e-8},
-        "TwoTransmon": {"solver": 1e-10, "grid": 1e-10},
-        "TwoTransmon:open": {"solver": 1e-10, "grid": 1e-10},
+        "TwoTransmon": {"solver": 1e-10, "grid": 1e-10, "quantum_channel": 5e-10},
+        "TwoTransmon:open": {"solver": 1e-10, "grid": 1e-10, "quantum_channel": 2e-10},
     },
     "float32": {
         "DickeBattery": {"solver": 5e-5, "grid": 5e-5},
@@ -130,12 +145,12 @@ TOLERANCES: dict[str, dict[str, dict[str, float | None]]] = {
         "LandauZener:open": {"solver": 5e-5, "grid": 5e-5},
         "QubitBattery": {"solver": 1e-5, "grid": 2e-5},
         "QubitBattery:open": {"solver": 1e-5, "grid": 1e-5},
-        "Transmon": {"solver": 1e-5, "grid": 5e-5},
-        "Transmon:open": {"solver": 5e-5, "grid": 1e-4},
+        "Transmon": {"solver": 1e-5, "grid": 5e-5, "quantum_channel": 5e-5},
+        "Transmon:open": {"solver": 5e-5, "grid": 1e-4, "quantum_channel": 1e-4},
         "TwoLevel": {"solver": 1e-5, "grid": 2e-5},
         "TwoLevel:open": {"solver": 1e-5, "grid": 1e-5},
-        "TwoTransmon": {"solver": 5e-3, "grid": 1e-4},
-        "TwoTransmon:open": {"solver": 1e-1, "grid": 2e-4},
+        "TwoTransmon": {"solver": 5e-3, "grid": 1e-4, "quantum_channel": 5e-1},
+        "TwoTransmon:open": {"solver": 1e-1, "grid": 2e-4, "quantum_channel": 2e-1},
     },
 }
 
@@ -169,7 +184,7 @@ def _model_key(model: object) -> str:
 def measured_tolerances(model: object, precision: str | None = None) -> dict[str, float | None]:
     """Measured tolerances for ``model`` (an instance or a key of :data:`TOLERANCES`).
 
-    Returns ``solver``, ``grid``, ``recorded_value`` (same precision) and
+    Returns ``solver``, ``grid``, ``quantum_channel``, ``recorded_value`` (same precision) and
     ``recorded_value_cross`` (other precision); ``None`` where nothing was measured.
     """
     key = model if isinstance(model, str) else _model_key(model)
@@ -179,6 +194,7 @@ def measured_tolerances(model: object, precision: str | None = None) -> dict[str
     return {
         "solver": row.get("solver"),
         "grid": grid,
+        "quantum_channel": row.get("quantum_channel"),
         "recorded_value": grid,
         "recorded_value_cross": None if grid is None or cross is None else max(grid, cross),
     }
@@ -499,36 +515,63 @@ def _applied_amplitudes(env: Environment, samples: np.ndarray) -> np.ndarray:
     return np.clip(x, -bound, bound)
 
 
-def _propagate(env: Environment, samples: np.ndarray, dt: float) -> np.ndarray:
-    """Exact piecewise-constant propagation with SciPy, sharing no code with dynamiqs."""
-    from scipy.linalg import expm
-
+def _generators(env: Environment, samples: np.ndarray) -> tuple[list[np.ndarray], bool]:
+    """Per sample, ``-i H`` (closed) or the Lindblad generator (open), with the env's amplitudes."""
     model = env.model
     h0 = _matrix(model.drift())
     hk = [_matrix(c) for c in model.controls()]
     jumps = [_matrix(j) for j in model.jump_ops()]
-    d = h0.shape[0]
+    out = []
+    for u in _applied_amplitudes(env, samples):
+        h = h0 + sum((float(uk) * hc for uk, hc in zip(u, hk, strict=True)), np.zeros_like(h0))
+        out.append(_liouvillian(h, jumps) if jumps else -1j * h)
+    return out, bool(jumps)
+
+
+def _propagate(env: Environment, samples: np.ndarray, dt: float) -> np.ndarray:
+    """Exact piecewise-constant propagation with SciPy, sharing no code with dynamiqs."""
+    from scipy.linalg import expm
+
+    gens, is_open = _generators(env, samples)
+    d = int(env.model.dim)
     is_gate = hasattr(env, "map_dim")
-    if jumps:
+    if is_open:
         if is_gate:
             x = np.eye(d * d, dtype=np.complex128)
         else:
-            rho = _matrix(model.initial_state())
+            rho = _matrix(env.model.initial_state())
             rho = rho @ rho.conj().T if rho.shape[1] == 1 else rho
             x = rho.reshape(-1, order="F")
     else:
         x = (
             np.eye(d, dtype=np.complex128)
             if is_gate
-            else _matrix(model.initial_state()).reshape(-1)
+            else _matrix(env.model.initial_state()).reshape(-1)
         )
-    for u in _applied_amplitudes(env, samples):
-        h = h0 + sum((float(uk) * hc for uk, hc in zip(u, hk, strict=True)), np.zeros_like(h0))
-        step = expm(_liouvillian(h, jumps) * dt) if jumps else expm(-1j * h * dt)
-        x = step @ x
-    if jumps and not is_gate:
+    for g in gens:
+        x = expm(g * dt) @ x
+    if is_open and not is_gate:
         return x.reshape(d, d, order="F")
     return x if is_gate else x.reshape(d, 1)
+
+
+def _evolve_inputs(
+    env: Environment, samples: np.ndarray, dt: float, kets: np.ndarray
+) -> np.ndarray:
+    """Each input ket (a column of ``kets``) evolved on its own; output density matrices."""
+    from scipy.linalg import expm
+
+    gens, is_open = _generators(env, samples)
+    d = kets.shape[0]
+    if is_open:
+        x = np.stack([np.outer(k, k.conj()).reshape(-1, order="F") for k in kets.T], axis=1)
+    else:
+        x = kets.astype(np.complex128)
+    for g in gens:
+        x = expm(g * dt) @ x
+    if is_open:
+        return np.stack([x[:, i].reshape(d, d, order="F") for i in range(x.shape[1])])
+    return np.einsum("in,jn->nij", x, x.conj())
 
 
 def _judge(err: float, tol: float | None, limit: float) -> tuple[str, str | None]:
@@ -822,6 +865,550 @@ def _check_converter(r: _Replay, bits: int | None, converter_tol: float) -> Chec
     return CheckResult("converter", status, _worst(loss, 0.0), converter_tol, details)
 
 
+# --------------------------------------------------------------------------- truncation
+#: Steps per sample tried for the peak leakage and top-level population of ``truncation``.
+SUBGRIDS: tuple[int, ...] = (1, 2, 4, 8, 16)
+
+#: Relative change between two sub-grids below which the peaks count as converged.
+SUBGRID_RTOL = 1e-2
+
+
+def _cut_name(model: object) -> str | None:
+    """Name of the model's truncation field (``levels`` or ``n_max``), ``None`` without one."""
+    fields = {f.name for f in dataclasses.fields(model)}  # type: ignore[arg-type]
+    return next((name for name in ("levels", "n_max") if name in fields), None)
+
+
+def _is_gate(env: Environment) -> bool:
+    return hasattr(env, "map_dim")
+
+
+def _truncation_implemented(env: Environment) -> bool:
+    """``truncation`` is implemented for gate tasks on models with ``levels`` (transmons)."""
+    return _cut_name(env.model) == "levels" and _is_gate(env)
+
+
+def _with_cut(env: Environment, levels: int) -> Environment:
+    """``env`` with ``levels`` levels; a given subspace moves with the cut."""
+    model = dataclasses.replace(env.model, levels=levels)  # type: ignore[type-var]
+    if env.subspace is None:  # type: ignore[attr-defined]
+        return dataclasses.replace(env, model=model)  # type: ignore[type-var]
+    sub = getattr(model, "computational_indices", None)
+    if sub is None:
+        msg = (
+            "the env gives a subspace but its model has no computational_indices to place it "
+            "at another cut"
+        )
+        raise ValueError(msg)
+    return dataclasses.replace(env, model=model, subspace=sub)  # type: ignore[type-var]
+
+
+def _comp_block(env: Environment, m: np.ndarray) -> np.ndarray:
+    """The map restricted to the computational subspace (inputs and outputs)."""
+    cols = _comp_columns(env)
+    return m[np.ix_(cols, cols)]
+
+
+def _block_distance(a: np.ndarray, b: np.ndarray, kind: str) -> float:
+    """Distance of two blocks on the computational subspace.
+
+    Unitary blocks lose norm to leakage, so the overlap is normalised by their norms (two
+    equal leaky blocks are at distance 0; the leakage is compared separately). Superoperator
+    blocks: the largest entry of the difference, as in ``_distance``.
+    """
+    if kind == "unitary":
+        norm = math.sqrt(float(np.real(np.vdot(a, a) * np.vdot(b, b))))
+        return float(max(0.0, 1.0 - abs(np.vdot(a, b)) / norm)) if norm > 0 else math.nan
+    return float(np.max(np.abs(a - b)))
+
+
+def _top_levels(model: object) -> np.ndarray | None:
+    """Basis indices with a transmon in its highest kept level, ``None`` for other models."""
+    from qenvs.models.transmon import Transmon
+    from qenvs.models.two_transmon import TwoTransmon
+
+    if isinstance(model, TwoTransmon):
+        n = model.levels
+        i = np.arange(n * n)
+        return np.flatnonzero((i // n == n - 1) | (i % n == n - 1))
+    if isinstance(model, Transmon):
+        return np.asarray([model.levels - 1])
+    return None
+
+
+def _peaks(env: Environment, samples: np.ndarray, dt: float) -> dict[str, Any]:
+    """Largest leakage and top-level population over the pulse, inside each sample.
+
+    Each computational input is propagated with SciPy on a sub-grid of ``m`` steps per sample;
+    ``m`` doubles until both peaks change by less than :data:`SUBGRID_RTOL`.
+    """
+    from scipy.linalg import expm
+
+    gens, is_open = _generators(env, samples)
+    d = int(env.model.dim)
+    idx = _comp_inputs(env)
+    top = _top_levels(env.model)
+    x0 = np.zeros((d * d if is_open else d, len(idx)), dtype=np.complex128)
+    for c, i in enumerate(idx):
+        x0[i + d * i if is_open else i, c] = 1.0
+    diag = np.arange(d) * (d + 1)
+    prev: tuple[float, float] | None = None
+    converged = False
+    for m in SUBGRIDS:
+        x, leak, high = x0, 0.0, 0.0
+        for g in gens:
+            step = expm(g * dt / m)
+            for _ in range(m):
+                x = step @ x
+                pops = np.real(x[diag]) if is_open else np.abs(x) ** 2
+                leak = max(leak, float(np.max(1.0 - pops[idx].sum(axis=0))))
+                if top is not None:
+                    high = max(high, float(np.max(pops[top].sum(axis=0))))
+        cur = (leak, high)
+        if prev is not None and all(
+            abs(a - b) <= SUBGRID_RTOL * max(abs(a), 1e-12) for a, b in zip(cur, prev, strict=True)
+        ):
+            converged = True
+            break
+        prev = cur
+    return {
+        "max_leakage": leak,
+        "max_top_level_population": high if top is not None else None,
+        "subgrid": m,
+        "subgrid_converged": converged,
+    }
+
+
+def _check_truncation(r: _Replay, floor: float | None, limit: float) -> CheckResult:
+    p = r.pulse
+    env = r.make_env(p.n_samples, p.dt_ns)
+    if _cut_name(env.model) is None:
+        return CheckResult(
+            "truncation", "n/a", details={"reason": "the model has no truncation (levels, n_max)"}
+        )
+    cut = int(env.model.levels)  # type: ignore[attr-defined]
+    kind = _kind(env)
+    rows = []
+    for levels in (cut, cut + 1, cut + 2):
+        e = env if levels == cut else _with_cut(env, levels)
+        state, obj = _run(e, p.samples)
+        leak = float(e.info(state)["leakage"])
+        rows.append((obj, leak, _comp_block(e, _result(state))))
+
+    def change(a: tuple, b: tuple) -> dict[str, float]:
+        return {
+            "objective": abs(b[0] - a[0]),
+            "subspace_distance": _block_distance(a[2], b[2], kind),
+            "leakage": abs(b[1] - a[1]),
+        }
+
+    first, second = change(rows[0], rows[1]), change(rows[1], rows[2])
+    d1, d2 = _worst(*first.values()), _worst(*second.values())
+    noise = 0.0 if floor is None else floor
+    details: dict[str, Any] = {
+        "cuts": [cut, cut + 1, cut + 2],
+        "objective": [row[0] for row in rows],
+        "leakage": [row[1] for row in rows],
+        "change_first": first,
+        "change_second": second,
+        "numerical_floor": floor,
+        "tolerance_source": "accuracy_limit",
+    }
+    dense = int(env.model.dim) ** (2 if env.model.is_open else 1)
+    if dense <= MAX_DENSE_DIM:
+        details["peaks"] = _peaks(env, p.samples, p.dt_ns)
+    if floor is None:
+        reason = (
+            "no measured numerical floor for this model, so a change that grows with the cut "
+            "cannot be told from round-off; give tolerances['grid'] to judge it"
+        )
+        return CheckResult("truncation", "info", d1, None, {**details, "reason": reason})
+    if noise > limit:
+        reason = (
+            f"this precision reproduces the model only to {noise:g}, above the accuracy limit "
+            f"{limit:g}; verify in float64"
+        )
+        return CheckResult("truncation", "skip", d1, None, {**details, "reason": reason})
+    problems = []
+    if d1 > limit:
+        problems.append(
+            f"the result changes by {d1:.3g} from {cut} to {cut + 1} levels, above the accuracy "
+            f"limit {limit:g}"
+        )
+    if d2 > max(d1, noise):
+        problems.append(
+            f"the change grows with the cut: {d1:.3g} from {cut} to {cut + 1} levels, {d2:.3g} "
+            f"from {cut + 1} to {cut + 2}"
+        )
+    details["problems"] = problems
+    return CheckResult("truncation", "fail" if problems else "pass", d1, limit, details)
+
+
+# --------------------------------------------------------------------------- quantum channel
+def _stabiliser_states(n_qubits: int) -> np.ndarray:
+    """The 6 one-qubit or 60 two-qubit stabiliser states, one per column (a 2-design).
+
+    Two-qubit states are the orbit of ``|00>`` under H, S on either qubit and CNOT (control
+    first), up to a global phase.
+    """
+    s = 1.0 / math.sqrt(2.0)
+    if n_qubits == 1:
+        return np.asarray(
+            [[1, 0], [0, 1], [s, s], [s, -s], [s, 1j * s], [s, -1j * s]], dtype=np.complex128
+        ).T
+    h = np.asarray([[s, s], [s, -s]])
+    ph = np.diag([1.0, 1j])
+    eye = np.eye(2)
+    cnot = np.eye(4)[[0, 1, 3, 2]]
+    gens = [np.kron(h, eye), np.kron(eye, h), np.kron(ph, eye), np.kron(eye, ph), cnot]
+
+    def key(v: np.ndarray) -> tuple:
+        j = int(np.flatnonzero(np.abs(v) > 1e-9)[0])
+        w = np.round(v * abs(v[j]) / v[j], 9) + 0.0
+        return tuple(np.concatenate([w.real, w.imag]))
+
+    start = np.asarray([1, 0, 0, 0], dtype=np.complex128)
+    seen, todo, out = {key(start)}, [start], [start]
+    while todo:
+        v = todo.pop()
+        for g in gens:
+            w = g @ v
+            k = key(w)
+            if k not in seen:
+                seen.add(k)
+                todo.append(w)
+                out.append(w)
+    return np.stack(out, axis=1)
+
+
+def _design_inputs(env: Environment) -> tuple[np.ndarray, np.ndarray] | None:
+    """Embedded input kets and ideal output kets (columns) for a gate on 1 or 2 qubits."""
+    k = int(env.target.shape[0])  # type: ignore[attr-defined]
+    n_qubits = {2: 1, 4: 2}.get(k)
+    if n_qubits is None:
+        return None
+    psi = _stabiliser_states(n_qubits)
+    target = np.asarray(env.target, dtype=np.complex128)  # type: ignore[attr-defined]
+    idx = _comp_inputs(env)
+    d = int(env.model.dim)
+    ins = np.zeros((d, psi.shape[1]), dtype=np.complex128)
+    ideal = np.zeros_like(ins)
+    ins[idx] = psi
+    ideal[idx] = target @ psi
+    return ins, ideal
+
+
+def _check_channel(r: _Replay, tol: float | None, limit: float) -> CheckResult:
+    p = r.pulse
+    env = r.make_env(p.n_samples, p.dt_ns)
+    if not _is_gate(env):
+        return CheckResult("quantum_channel", "n/a", details={"reason": "not a gate task"})
+    d = int(env.model.dim)
+    dense = d * d if env.model.is_open else d
+    if dense > MAX_DENSE_DIM:
+        reason = f"dense dimension {dense} exceeds MAX_DENSE_DIM = {MAX_DENSE_DIM}"
+        return CheckResult("quantum_channel", "skip", details={"reason": reason})
+    inputs = _design_inputs(env)
+    if inputs is None:
+        reason = "input states are defined for one- and two-qubit gates only"
+        return CheckResult("quantum_channel", "skip", details={"reason": reason})
+    ins, ideal = inputs
+    state, obj = _run(env, p.samples)
+    m = _result(state)
+    from qenvs import gates
+
+    # The env's map applied to each input through the env's own path.
+    if env.model.is_open:
+        env_out = np.stack(
+            [
+                np.asarray(gates.apply_superop(m, np.outer(k, k.conj())), dtype=np.complex128)
+                for k in ins.T
+            ]
+        )
+    else:
+        out = m @ ins
+        env_out = np.einsum("in,jn->nij", out, out.conj())
+    direct = _evolve_inputs(env, p.samples, p.dt_ns, ins)
+    if not (np.all(np.isfinite(direct)) and np.all(np.isfinite(env_out))):
+        msg = "an input state evolved to non-finite values"
+        raise FloatingPointError(msg)
+    dist = np.asarray([_distance(a, b, "dm") for a, b in zip(env_out, direct, strict=True)])
+    f_env = np.real(np.einsum("in,nij,jn->n", ideal.conj(), env_out, ideal))
+    f_dir = np.real(np.einsum("in,nij,jn->n", ideal.conj(), direct, ideal))
+    worst = int(np.argmax(dist))
+    details = {
+        "inputs": "stabiliser states" if ins.shape[1] == 60 else "Pauli eigenstates",
+        "n_inputs": int(ins.shape[1]),
+        "max_trace_distance": float(dist[worst]),
+        "worst_input": worst,
+        "max_state_fidelity_error": float(np.max(np.abs(f_env - f_dir))),
+        "average_fidelity_inputs": float(np.mean(f_dir)),
+        "fidelity_env": obj,
+        "average_fidelity_error": abs(float(np.mean(f_dir)) - obj),
+        "min_state_fidelity": float(np.min(f_dir)),
+    }
+    err = _worst(
+        details["max_trace_distance"],
+        details["max_state_fidelity_error"],
+        details["average_fidelity_error"],
+    )
+    return _result_of("quantum_channel", err, tol, limit, details)
+
+
+# --------------------------------------------------------------------------- independent model
+@dataclasses.dataclass(frozen=True)
+class _Page:
+    """A task written from its model page with explicit matrices (index 1 = excited)."""
+
+    drift: np.ndarray
+    controls: tuple[np.ndarray, ...]
+    jumps: tuple[np.ndarray, ...]
+    target: np.ndarray  # ket (state transfer) or (k, k) gate on ``subspace``
+    initial: np.ndarray | None = None  # ket, state transfer only
+    subspace: tuple[int, ...] | None = None  # gate only
+    source: str = ""
+
+
+_SX = np.asarray([[0, 1], [1, 0]], dtype=np.complex128)
+_SY = np.asarray([[0, -1j], [1j, 0]], dtype=np.complex128)
+_SZ = np.asarray([[1, 0], [0, -1]], dtype=np.complex128)
+_LOWER = np.asarray([[0, 1], [0, 0]], dtype=np.complex128)  # |0><1|, index 1 = excited
+
+
+def _ladder(levels: int) -> np.ndarray:
+    return np.diag(np.sqrt(np.arange(1, levels, dtype=float)), 1).astype(np.complex128)
+
+
+def _transmon_rates(t1_us: float | None, t2_us: float | None) -> tuple[float, float]:
+    """``1/T1`` and ``1/T_phi = 1/T2 - 1/(2 T1)`` in 1/ns (model page of the transmon)."""
+    g1 = 0.0 if t1_us is None else 1.0 / (1000.0 * t1_us)
+    if t2_us is None:
+        return g1, 0.0
+    gphi = 1.0 / (1000.0 * t2_us) - 0.5 * g1
+    return g1, gphi if gphi > 1e-12 * g1 else 0.0
+
+
+def _transmon_jumps(low: np.ndarray, t1_us: float | None, t2_us: float | None) -> list:
+    g1, gphi = _transmon_rates(t1_us, t2_us)
+    n = low.conj().T @ low
+    out = []
+    if g1 > 0:
+        out.append(math.sqrt(g1) * low)
+    if gphi > 0:
+        out.append(math.sqrt(2.0 * gphi) * n)
+    return out
+
+
+def _page_state_transfer(p: dict[str, Any], kw: dict[str, Any], duration: float) -> _Page:  # noqa: ARG001
+    """``qubit/StateTransfer-v0``: H = (Delta/2) sigma_z + u sigma_x/2, |0> to |1>."""
+    jumps = []
+    if p["gamma1"] > 0:
+        jumps.append(math.sqrt(p["gamma1"]) * _LOWER)
+    if p["gamma_phi"] > 0:
+        jumps.append(math.sqrt(p["gamma_phi"] / 2.0) * _SZ)
+    return _Page(
+        drift=0.5 * p["detuning"] * _SZ,
+        controls=(0.5 * _SX,),
+        jumps=tuple(jumps),
+        initial=np.asarray([1, 0], dtype=np.complex128),
+        target=np.asarray([0, 1], dtype=np.complex128),
+        source="docs/models/qubit_battery.md (TwoLevel is its n_th = 0 case)",
+    )
+
+
+def _page_landau_zener(p: dict[str, Any], kw: dict[str, Any], duration: float) -> _Page:  # noqa: ARG001
+    """``qubit/LandauZener-v0``: ground state at -eps0 to ground state at +eps0."""
+    delta = p["delta"]
+    eps0 = float(kw.get("epsilon0", 5.0))
+    a = math.atan2(delta, eps0)
+    _, vecs = np.linalg.eigh(0.5 * delta * _SX + 0.5 * eps0 * _SZ)
+    controls = [0.5 * _SZ] + ([0.5 * _SY] if p["y_control"] else [])
+    jumps = [math.sqrt(p["gamma_phi"] / 2.0) * _SZ] if p["gamma_phi"] > 0 else []
+    return _Page(
+        drift=0.5 * delta * _SX,
+        controls=tuple(controls),
+        jumps=tuple(jumps),
+        initial=np.asarray([math.cos(a / 2.0), -math.sin(a / 2.0)], dtype=np.complex128),
+        target=vecs[:, 0],
+        source="docs/models/landau_zener.md",
+    )
+
+
+def _page_transmon(gate: np.ndarray) -> Callable[..., _Page]:
+    def page(p: dict[str, Any], kw: dict[str, Any], duration: float) -> _Page:  # noqa: ARG001
+        """Transmon gate in the drive frame (model page of the transmon).
+
+        ``H = Delta n + (alpha/2) n(n-1) + (O_I/2)(a + a^dag) + (O_Q/2) i(a^dag - a)``.
+        """
+        a = _ladder(p["levels"])
+        n = a.conj().T @ a
+        eye = np.eye(p["levels"])
+        delta = 2.0 * math.pi * p["detuning_ghz"]
+        alpha = 2.0 * math.pi * p["anharmonicity_ghz"]
+        return _Page(
+            drift=delta * n + 0.5 * alpha * n @ (n - eye),
+            controls=(0.5 * (a + a.conj().T), 0.5j * (a.conj().T - a)),
+            jumps=tuple(_transmon_jumps(a, p["t1_us"], p["t2_us"])),
+            target=gate,
+            subspace=(0, 1),
+            source="docs/models/transmon.md",
+        )
+
+    return page
+
+
+def _page_cross_resonance(p: dict[str, Any], kw: dict[str, Any], duration: float) -> _Page:  # noqa: ARG001
+    """``transmon/CRGate-v0``: two transmons in the target frame, ZX(pi/2) in the qubit frames."""
+    levels = p["levels"]
+    low, eye = _ladder(levels), np.eye(levels)
+    a, b = np.kron(low, eye), np.kron(eye, low)
+    nc, nt = a.conj().T @ a, b.conj().T @ b
+    one = np.eye(levels * levels)
+    two_pi = 2.0 * math.pi
+    delta = two_pi * p["detuning_ghz"]
+    drift = (
+        delta * nc
+        + 0.5 * two_pi * p["anharmonicity_c_ghz"] * nc @ (nc - one)
+        + 0.5 * two_pi * p["anharmonicity_t_ghz"] * nt @ (nt - one)
+        + two_pi * p["coupling_ghz"] * (a.conj().T @ b + a @ b.conj().T)
+    )
+    controls = (
+        0.5 * (a + a.conj().T),
+        0.5j * (a.conj().T - a),
+        0.5 * (b + b.conj().T),
+        0.5j * (b.conj().T - b),
+    )
+    jumps = _transmon_jumps(a, p["t1_c_us"], p["t2_c_us"]) + _transmon_jumps(
+        b, p["t1_t_us"], p["t2_t_us"]
+    )
+    zx = math.cos(math.pi / 4) * np.eye(4) - 1j * math.sin(math.pi / 4) * np.kron(_SZ, _SX)
+    # Qubit frames from the common frame: exp(+i Delta n_c T); the env holds D^dag ZX.
+    frame = np.exp(1j * delta * duration * np.asarray([0.0, 0.0, 1.0, 1.0]))
+    return _Page(
+        drift=drift,
+        controls=controls,
+        jumps=tuple(jumps),
+        target=np.diag(frame.conj()) @ zx,
+        subspace=(0, 1, levels, levels + 1),
+        source="docs/models/cross_resonance.md",
+    )
+
+
+#: Tasks with an independent model, written from the model page with explicit matrices.
+PAGES: dict[str, Callable[..., _Page]] = {
+    "qubit/StateTransfer-v0": _page_state_transfer,
+    "qubit/LandauZener-v0": _page_landau_zener,
+    "transmon/XGate-v0": _page_transmon(np.asarray([[0, 1], [1, 0]], dtype=np.complex128)),
+    "transmon/SXGate-v0": _page_transmon(
+        0.5 * np.asarray([[1 + 1j, 1 - 1j], [1 - 1j, 1 + 1j]], dtype=np.complex128)
+    ),
+    "transmon/CRGate-v0": _page_cross_resonance,
+}
+
+
+def _page_replay(page: _Page, amplitudes: np.ndarray, dt: float, gate: bool) -> np.ndarray:
+    """Exact piecewise-constant propagation in QuTiP (``liouvillian`` and ``Qobj.expm``)."""
+    import qutip as qt
+
+    h0 = qt.Qobj(page.drift)
+    hk = [qt.Qobj(c) for c in page.controls]
+    c_ops = [qt.Qobj(j) for j in page.jumps]
+    d = page.drift.shape[0]
+    if c_ops:
+        if gate:
+            x = qt.to_super(qt.qeye(d))
+        else:
+            x = qt.operator_to_vector(qt.ket2dm(qt.Qobj(page.initial.reshape(d, 1))))
+    else:
+        x = qt.qeye(d) if gate else qt.Qobj(page.initial.reshape(d, 1))
+    for u in amplitudes:
+        h = h0
+        for uk, op in zip(u, hk, strict=True):
+            h = h + float(uk) * op
+        step = (qt.liouvillian(h, c_ops) * dt).expm() if c_ops else (-1j * dt * h).expm()
+        x = step * x
+    if c_ops and not gate:
+        return qt.vector_to_operator(x).full()
+    return x.full()
+
+
+def _page_objective(page: _Page, result: np.ndarray, gate: bool, is_open: bool) -> float:
+    """The task's objective computed from the page.
+
+    State transfer: the state fidelity. Gates: the average of the state fidelities over a
+    2-design of inputs, which equals the average gate fidelity, leakage included.
+    """
+    if not gate:
+        t = page.target
+        if is_open:
+            return float(np.real(t.conj() @ result @ t))
+        return float(abs(np.vdot(t, result.ravel())) ** 2)
+    k = page.target.shape[0]
+    psi = _stabiliser_states({2: 1, 4: 2}[k])
+    d = page.drift.shape[0]
+    idx = np.asarray(page.subspace)
+    ins = np.zeros((d, psi.shape[1]), dtype=np.complex128)
+    ideal = np.zeros_like(ins)
+    ins[idx], ideal[idx] = psi, page.target @ psi
+    fids = []
+    for i in range(psi.shape[1]):
+        if is_open:
+            rho = (result @ np.outer(ins[:, i], ins[:, i].conj()).reshape(-1, order="F")).reshape(
+                d, d, order="F"
+            )
+            fids.append(float(np.real(ideal[:, i].conj() @ rho @ ideal[:, i])))
+        else:
+            fids.append(float(abs(np.vdot(ideal[:, i], result @ ins[:, i])) ** 2))
+    return float(np.mean(fids))
+
+
+def _check_independent(
+    r: _Replay, given: float | None, limit: float, precision: str
+) -> CheckResult:
+    try:
+        import qutip as qt
+    except ImportError:
+        reason = "qutip is not installed (pip install 'qenvs[dev]'); never counted as a pass"
+        return CheckResult("independent_model", "skip", details={"reason": reason})
+    p = r.pulse
+    env = r.make_env(p.n_samples, p.dt_ns)
+    documented = make(r.task_id, **r.task_kwargs).model  # type: ignore[arg-type]
+    params = _scalars(documented)
+    page = PAGES[r.task_id](params, r.task_kwargs, p.n_samples * p.dt_ns)  # type: ignore[index]
+    gate = page.subspace is not None
+    d = page.drift.shape[0]
+    is_open = bool(page.jumps)
+    dense = d * d if is_open else d
+    if dense > MAX_DENSE_DIM:
+        reason = f"dense dimension {dense} exceeds MAX_DENSE_DIM = {MAX_DENSE_DIM}"
+        return CheckResult("independent_model", "skip", details={"reason": reason})
+    tol = given if given is not None else measured_tolerances(documented, precision)["solver"]
+    state, obj = _run(env, p.samples)
+    result = _result(state)
+    ref = _page_replay(page, _applied_amplitudes(env, p.samples), p.dt_ns, gate)
+    obj_ref = _page_objective(page, ref, gate, is_open)
+    details: dict[str, Any] = {
+        "page": page.source,
+        "independent_method": f"QuTiP {qt.__version__}: liouvillian and Qobj.expm per sample",
+        "objective_env": obj,
+        "objective_independent": obj_ref,
+        "objective_error": abs(obj - obj_ref),
+        "tolerance_source": "given" if given is not None else "measured",
+    }
+    kind = _kind(env)
+    page_kind = ("superop" if is_open else "unitary") if gate else ("dm" if is_open else "ket")
+    if result.shape != ref.shape or kind != page_kind:
+        reason = (
+            f"the replayed model ({kind}, shape {result.shape}) and the task's page "
+            f"({'open' if is_open else 'closed'}, shape {ref.shape}) differ"
+        )
+        return CheckResult("independent_model", "fail", 1.0, tol, {**details, "reason": reason})
+    cols = _comp_columns(env) if gate else None
+    details["distance"] = _distance(result, ref, kind, cols)
+    err = _worst(details["distance"], details["objective_error"])
+    return _result_of("independent_model", err, tol, limit, details)
+
+
 # --------------------------------------------------------------------------- entry point
 def _applicable(name: str, r: _Replay, bits: int | None) -> bool:
     if name == "recorded_value":
@@ -829,18 +1416,26 @@ def _applicable(name: str, r: _Replay, bits: int | None) -> bool:
         return isinstance(v, int | float) and not isinstance(v, bool)
     if name == "converter":
         return bits is not None
+    if name == "truncation":
+        return _truncation_implemented(r.base)
+    if name == "quantum_channel":
+        return _is_gate(r.base)
+    if name == "independent_model":
+        return r.task_id in PAGES
     return True
 
 
 def _pending(r: _Replay) -> tuple[str, ...]:
-    """Acceptance checks of the design that apply to this pulse and are not implemented."""
-    fields = {f.name for f in dataclasses.fields(r.base.model)}
+    """Acceptance checks that apply to this pulse but are not implemented for its model or task.
+
+    ``truncation`` for a model with a cut other than a transmon gate (the Dicke ``n_max``),
+    ``independent_model`` for a task without a page in :data:`PAGES` (or without a task id).
+    """
     out = []
-    if fields & {"levels", "n_max"}:
+    if _cut_name(r.base.model) is not None and not _truncation_implemented(r.base):
         out.append("truncation")
-    if hasattr(r.base, "map_dim"):
-        out.append("quantum_channel")
-    out.append("independent_model")
+    if r.task_id not in PAGES:
+        out.append("independent_model")
     return tuple(c for c in PENDING_ACCEPTANCE if c in out)
 
 
@@ -902,8 +1497,10 @@ def verify_pulse(
         converter_tol: largest objective loss after rounding that ``converter`` accepts.
         checks: names of the checks to run (default: all of :data:`CHECKS`). Running a
             subset gives the overall status ``incomplete`` at best.
-        tolerances: tolerances for ``solver``, ``grid`` and ``recorded_value`` that replace the
-            measured ones (needed for a model that was not measured).
+        tolerances: tolerances for ``solver``, ``grid``, ``recorded_value`` and
+            ``quantum_channel`` that replace the measured ones (needed for a model that was
+            not measured). ``independent_model`` uses the ``solver`` one and ``truncation``
+            takes the ``grid`` one as its numerical floor.
         accuracy_limit: largest tolerance a check may use and still pass; above it the check
             reports ``skip`` and advises float64.
 
@@ -938,16 +1535,17 @@ def verify_pulse(
             raise ValueError(msg)
     given = dict(tolerances or {})
     for name, value in given.items():
-        if name not in ("solver", "grid", "recorded_value"):
-            msg = f"tolerances takes solver, grid and recorded_value, got {name!r}"
+        if name not in ("solver", "grid", "recorded_value", "quantum_channel"):
+            msg = f"tolerances takes solver, grid, recorded_value and quantum_channel, got {name!r}"
             raise ValueError(msg)
         if not (math.isfinite(value) and value >= 0):
             msg = f"tolerances[{name!r}] must be a finite number >= 0, got {value!r}"
             raise ValueError(msg)
 
     r = _replay(pulse, env)
-    tol = measured_tolerances(r.base.model)
-    measured = _model_key(r.base.model) in TOLERANCES[_precision()]
+    prec = _precision()
+    tol = measured_tolerances(r.base.model, prec)
+    measured = _model_key(r.base.model) in TOLERANCES[prec]
     lim = accuracy_limit
     runners: dict[str, Callable[[], CheckResult]] = {
         "record": lambda: _check_record(r),
@@ -955,11 +1553,17 @@ def verify_pulse(
         "bounds": lambda: _check_bounds(r),
         "solver": lambda: _check_solver(r, given.get("solver", tol["solver"]), lim),
         "grid": lambda: _check_grid(r, given.get("grid", tol["grid"]), lim),
+        "truncation": lambda: _check_truncation(r, given.get("grid", tol["grid"]), lim),
+        "quantum_channel": lambda: _check_channel(
+            r, given.get("quantum_channel", tol["quantum_channel"]), lim
+        ),
         "converter": lambda: _check_converter(r, bits, converter_tol),
+        "independent_model": lambda: _check_independent(r, given.get("solver"), lim, prec),
     }
+    pending = _pending(r)
     results: list[CheckResult] = []
     for name in CHECKS:
-        if name not in selected:
+        if name not in selected or name in pending:
             continue
         t0 = time.perf_counter()
         try:
@@ -972,13 +1576,16 @@ def verify_pulse(
             details = {**details, "reason": "non-finite value in the measured results"}
             res = dataclasses.replace(res, status="error")
         res = dataclasses.replace(res, error=error, details=details)
-        if name in ("recorded_value", "solver", "grid") and res.tolerance is not None:
+        if (
+            name in ("recorded_value", "solver", "grid", "quantum_channel")
+            and res.tolerance is not None
+            and "tolerance_source" not in res.details
+        ):
             source = "given" if name in given else "measured" if measured else None
             res = dataclasses.replace(res, details={**res.details, "tolerance_source": source})
         results.append(dataclasses.replace(res, seconds=time.perf_counter() - t0))
 
     applicable = [c for c in CHECKS if _applicable(c, r, bits)]
-    pending = _pending(r)
     run = sum(1 for c in results if c.name in applicable and c.status in ("pass", "fail"))
     stage = _overall(results, applicable)
     overall = "incomplete" if stage == "pass" and pending else stage

@@ -12,6 +12,20 @@ tolerances; on them the script counts checks that fail (false failures).
     python scripts/verify_tolerances.py measure holdout hold64.jsonl
     python scripts/verify_tolerances.py falsefail hold64.jsonl
 
+The checks of the second stage (``quantum_channel``, with its own tolerance measured on the
+calibration pulses, ``independent_model``, which uses the ``solver`` tolerance, and
+``truncation``, a physical verdict against the accuracy limit) are measured on the tasks they
+apply to with ``measure2``; ``falsefail2`` counts numerical
+failures and the pulses whose float32 ``truncation`` verdict differs from float64::
+
+    python scripts/verify_tolerances.py measure2 calibration ch64.jsonl quantum_channel
+    JAX_ENABLE_X64=0 python scripts/verify_tolerances.py measure2 calibration ch32.jsonl \
+        quantum_channel
+    python scripts/verify_tolerances.py table ch64.jsonl ch32.jsonl
+    python scripts/verify_tolerances.py measure2 holdout s2hold64.jsonl
+    JAX_ENABLE_X64=0 python scripts/verify_tolerances.py measure2 holdout s2hold32.jsonl
+    python scripts/verify_tolerances.py falsefail2 s2hold32.jsonl s2hold64.jsonl
+
 Every registered task runs at its default kwargs and with the dissipation below switched on.
 """
 
@@ -32,7 +46,9 @@ import numpy as np  # noqa: E402
 import qenvs  # noqa: E402
 from qenvs.pulses import Pulse  # noqa: E402
 from qenvs.registry import registry  # noqa: E402
-from qenvs.verify import verify_pulse  # noqa: E402
+from qenvs.verify import PAGES, verify_pulse  # noqa: E402
+
+STAGE2 = ["truncation", "quantum_channel", "independent_model"]
 
 OPEN_KWARGS = {
     "qubit/StateTransfer-v0": {"gamma1": 0.1, "gamma_phi": 0.05},
@@ -87,11 +103,18 @@ def pulses(which: str, env, spec) -> dict[str, tuple[np.ndarray, dict]]:
     }
 
 
-def measure(which: str, path: str) -> None:
-    """Write one JSON line per task configuration and pulse: solver and grid results."""
+def measure(which: str, path: str, stage: str = "1", only: str | None = None) -> None:
+    """Write one JSON line per task configuration and pulse: solver and grid results.
+
+    With ``stage="2"``: the checks of the second stage, on the tasks with a page; ``only`` is a
+    comma-separated subset of them.
+    """
     prec = "float64" if jax.config.jax_enable_x64 else "float32"
+    checks = ["solver", "grid"] if stage == "1" else (only.split(",") if only else STAGE2)
     with Path(path).open("w") as f:
         for tid, spec in sorted(registry.items()):
+            if stage == "2" and tid not in PAGES:
+                continue
             for kw in ({}, OPEN_KWARGS.get(tid)):
                 if kw is None:
                     continue
@@ -106,11 +129,14 @@ def measure(which: str, path: str) -> None:
                     if which == "calibration" and label == "rand0":
                         variants.append(("rand0_padded", p.pad(n_samples=int(1.5 * len(a)))))
                     for lab, q in variants:
-                        rep = verify_pulse(q, checks=["solver", "grid"], accuracy_limit=1.0)
+                        # calibration measures with no accuracy limit; held out judges as shipped
+                        limit = {"accuracy_limit": 1.0} if which == "calibration" else {}
+                        rep = verify_pulse(q, checks=checks, **limit)
                         row = {"prec": prec, "task": tid, "key": key, "pulse": lab}
                         for c in rep.checks:
                             row[c.name] = [c.status, c.error, c.tolerance]
-                        row["objective"] = rep.check("grid").details.get("objective")
+                        if stage == "1":
+                            row["objective"] = rep.check("grid").details.get("objective")
                         f.write(json.dumps(row) + "\n")
                         f.flush()
 
@@ -132,12 +158,12 @@ def table(path64: str, path32: str) -> None:
     worst: dict[tuple[str, str, str], float] = {}
     objective: dict[tuple[str, str, str], dict[str, float]] = {}
     for r in rows:
-        for check in ("solver", "grid"):
-            err = r[check][1]
+        for check in ("solver", "grid", "quantum_channel"):
+            err = r.get(check, [None, None])[1]
             if err is not None:
                 k = (r["prec"], r["key"], check)
                 worst[k] = max(worst.get(k, 0.0), err)
-        if r["objective"] is not None:
+        if r.get("objective") is not None:
             objective.setdefault((r["task"], r["key"], r["pulse"]), {})[r["prec"]] = r["objective"]
     cross: dict[str, float] = {}
     for (_, key, _), v in objective.items():
@@ -167,6 +193,51 @@ def falsefail(path: str) -> None:
         print(" ", r)
 
 
+def measure2(which: str, path: str, only: str | None = None) -> None:
+    """``measure`` for the checks of the second stage."""
+    measure(which, path, stage="2", only=only)
+
+
+def falsefail2(path: str, path64: str | None = None) -> None:
+    """Numerical failures of the second stage, and float32 truncation verdicts unlike float64."""
+    rows = _rows(path)
+    numeric = ("quantum_channel", "independent_model")
+    fails = [r for r in rows if any(r.get(c, ["n/a"])[0] == "fail" for c in numeric)]
+    ratios = [
+        r[c][1] / r[c][2]
+        for r in rows
+        for c in numeric
+        if c in r and r[c][2] and r[c][1] is not None and r[c][0] in ("pass", "fail")
+    ]
+    print(
+        f"{len(rows)} pulses, {len(fails)} with a numerical failure, largest error / "
+        f"tolerance {max(ratios, default=0.0):.3g}"
+    )
+    for r in fails:
+        print(" ", r)
+    trunc = [r for r in rows if r.get("truncation", ["n/a"])[0] != "n/a"]
+    verdicts: dict[str, int] = {}
+    for r in trunc:
+        verdicts[r["truncation"][0]] = verdicts.get(r["truncation"][0], 0) + 1
+    print(f"truncation verdicts: {verdicts}")
+    if path64 is not None:
+        ref = {(r["task"], r["key"], r["pulse"]): r for r in _rows(path64)}
+        differ = [
+            r
+            for r in trunc
+            if r["truncation"][0] != ref[(r["task"], r["key"], r["pulse"])]["truncation"][0]
+        ]
+        print(f"{len(differ)} truncation verdicts differ from float64")
+        for r in differ:
+            print(" ", r["task"], r["key"], r["pulse"], r["truncation"])
+
+
 if __name__ == "__main__":
     cmd, *args = sys.argv[1:]
-    {"measure": measure, "table": table, "falsefail": falsefail}[cmd](*args)
+    {
+        "measure": measure,
+        "measure2": measure2,
+        "table": table,
+        "falsefail": falsefail,
+        "falsefail2": falsefail2,
+    }[cmd](*args)

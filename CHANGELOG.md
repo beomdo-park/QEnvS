@@ -26,6 +26,14 @@ suffix (`-vN`); a released task is never changed in place.
   Tolerances are measured per model, precision and open or closed dynamics
   (`scripts/verify_tolerances.py`); unmeasured models and tolerances above the accuracy limit
   are not passed. First of three stages of `docs/design/pulse-verification.md`.
+- `verify_pulse`, second stage: `truncation` (transmon gate tasks at one and two more levels,
+  judged against the accuracy limit, with the peak leakage and top-level population inside
+  the pulse), `quantum_channel` (gate tasks, each Pauli eigenstate or two-qubit stabiliser
+  state evolved on its own against the env's map) and `independent_model` (QuTiP replay of a
+  model written from the model page, for the qubit, Landau-Zener and transmon tasks; `skip`
+  without QuTiP). A transmon X or SX pulse can now verify as `pass` (exit code 0). The CR
+  reference pulse fails `truncation` at the default 3 levels (fidelity change `3.6e-4` at 4
+  levels).
 - `Pulse.from_actions` records the JAX `precision` (`'float64'` or `'float32'`) in the
   metadata, which `verify_pulse` uses to choose the tolerance of a recorded objective.
 

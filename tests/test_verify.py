@@ -1,15 +1,19 @@
-"""Pulse verification, stage 1 (docs/design/pulse-verification.md).
+"""Pulse verification, stages 1 and 2 (docs/design/pulse-verification.md).
 
-Gates of this stage: reference pulses pass every applicable implemented check in float64 and
-float32 (no false alarms; in float32 the CR gate's solver tolerance is above the accuracy limit
-and reports skip), each injected error is flagged by the check named for it, and the overall
-status is never ``pass`` when an applicable check did not run or is pending.
+Gates: reference pulses pass every applicable implemented check in float64 and float32 (no
+false alarms; in float32 the CR gate's numerical tolerance is above the accuracy limit and its
+checks report skip), each injected error is flagged by the check named for it, and the overall
+status is never ``pass`` when an applicable check did not run or is pending. The CR reference
+pulse fails ``truncation`` at the task's default cut of 3 levels: a physical result, tested
+in ``test_cr_gate_needs_four_levels``.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
+import sys
 
 import dynamiqs as dq
 import jax
@@ -19,6 +23,10 @@ import pytest
 
 import qenvs
 from qenvs import cli, verify
+from qenvs.envs.gate import GateControl
+from qenvs.models.landau_zener import LandauZener
+from qenvs.models.transmon import Transmon
+from qenvs.models.two_level import TwoLevel
 from qenvs.pulses import Pulse, rad_per_ns_to_mhz
 from qenvs.registry import registry
 from qenvs.verify import CHECKS, NOT_IMPLEMENTED, verify_pulse
@@ -73,25 +81,37 @@ def test_reference_pulses_pass(task_id):
     report = verify_pulse(reference_pulse(task_id))
     assert report.precision == PREC
     assert report.recorded_precision == PREC
+    env = qenvs.make(task_id)
     expected = dict.fromkeys(CHECKS, "pass") | {"converter": "n/a"}
-    if task_id == "transmon/CRGate-v0" and not X64:
-        # float32 reproduces the CR map only to 5e-3: not a pass, and float64 is advised
-        expected["solver"] = "skip"
-        assert "float64" in report.check("solver").details["reason"]
+    if verify._cut_name(env.model) is None:
+        expected["truncation"] = "n/a"
+    if not hasattr(env, "map_dim"):
+        expected["quantum_channel"] = "n/a"
+    for name in report.pending:
+        del expected[name]
+    if task_id == "transmon/CRGate-v0":
+        # the default cut of 3 levels is not converged to the accuracy limit (physics)
+        expected["truncation"] = "fail"
+        if not X64:
+            # float32 reproduces the CR map only to 5e-3: not a pass, and float64 is advised
+            for name in ("solver", "quantum_channel", "independent_model"):
+                expected[name] = "skip"
+            assert "float64" in report.check("solver").details["reason"]
     assert statuses(report) == expected, report.to_dict()
-    n = len(CHECKS) - 1
-    assert report.stage_status == ("pass" if expected["solver"] == "pass" else "incomplete")
-    assert report.stage_coverage == {"run": n - (expected["solver"] == "skip"), "applicable": n}
-    # checks of the design that are not implemented yet keep the overall verdict open
-    assert "independent_model" in report.pending
-    assert report.status == "incomplete"
-    assert report.coverage["applicable"] == n + len(report.pending)
+    found = set(expected.values())
+    stage = "fail" if "fail" in found else "incomplete" if "skip" in found else "pass"
+    assert report.stage_status == stage
+    assert report.status == ("incomplete" if stage == "pass" and report.pending else stage)
+    applicable = [c for c, v in expected.items() if v != "n/a"]
+    run = sum(v in ("pass", "fail") for v in expected.values())
+    assert report.stage_coverage == {"run": run, "applicable": len(applicable)}
+    assert report.coverage["applicable"] == len(applicable) + len(report.pending)
     sources = {
         c.details.get("tolerance_source")
         for c in report.checks
-        if c.name in ("recorded_value", "solver", "grid")
+        if c.tolerance is not None and c.name not in ("record", "bounds", "converter")
     }
-    assert sources == {"measured"}
+    assert sources <= {"measured", "accuracy_limit"}
 
 
 @pytest.mark.parametrize(
@@ -130,14 +150,17 @@ def test_random_pulses_pass_solver_and_grid(task_id):
     env = qenvs.make(task_id)
     b = float(env.action_bound)
     a = np.random.default_rng(7).uniform(-b, b, (env.horizon, env.action_dim))
-    report = verify_pulse(Pulse.from_actions(a, env.dt, task_id=task_id, task_kwargs={}))
-    assert report.stage_status == "pass", report.to_dict()
+    p = Pulse.from_actions(a, env.dt, task_id=task_id, task_kwargs={})
+    # truncation is a physical verdict: a random transmon pulse leaks and is not converged
+    report = verify_pulse(p, checks=["record", "bounds", "solver", "grid"])
+    assert set(statuses(report).values()) == {"pass"}, report.to_dict()
 
 
 def test_report_is_json(xgate):
     out = strict_json(verify_pulse(xgate, bits=12))
     assert out["schema"] == verify.SCHEMA
-    assert out["pending"] == ["truncation", "quantum_channel", "independent_model"]
+    assert out["pending"] == []
+    assert out["status"] == "pass"
     assert out["env_override"] is False
     assert out["model"]["class"] == "Transmon"
     assert out["model"]["params"]["levels"] == 3
@@ -174,7 +197,9 @@ def test_recorded_value_without_precision_is_not_a_pass(crgate):
     meta = crgate.metadata
     del meta["precision"]
     meta["fidelity"] -= 1e-3
-    report = verify_pulse(Pulse(crgate.samples, crgate.dt_ns, crgate.channels, crgate.units, meta))
+    edited = Pulse(crgate.samples, crgate.dt_ns, crgate.channels, crgate.units, meta)
+    # without truncation, which the CR reference pulse fails at the default cut (physics)
+    report = verify_pulse(edited, checks=["record", "recorded_value", "bounds", "grid"])
     rv = report.check("recorded_value")
     assert rv.status == "info", rv
     assert "metadata['precision']" in rv.details["reason"]
@@ -419,9 +444,13 @@ def test_unmeasured_model_is_not_a_pass(xgate, monkeypatch):
     table = {k: v for k, v in verify.TOLERANCES[PREC].items() if k != "Transmon"}
     monkeypatch.setitem(verify.TOLERANCES, PREC, table)
     report = verify_pulse(xgate)
-    assert {statuses(report)[c] for c in ("recorded_value", "solver", "grid")} == {"info"}
+    unjudged = ("recorded_value", "solver", "grid", "truncation", "quantum_channel")
+    assert {statuses(report)[c] for c in unjudged} == {"info"}
     assert report.stage_status == "incomplete"
-    given = verify_pulse(xgate, tolerances={"solver": 1e-5, "grid": 1e-5, "recorded_value": 1e-5})
+    given = verify_pulse(
+        xgate,
+        tolerances={"solver": 1e-5, "grid": 1e-5, "recorded_value": 1e-5, "quantum_channel": 1e-5},
+    )
     assert given.stage_status == "pass"
     assert given.check("solver").details["tolerance_source"] == "given"
 
@@ -436,7 +465,9 @@ def test_subset_of_checks_is_incomplete(xgate):
 
 def test_pending_checks_follow_the_model():
     two_level = verify_pulse(reference_pulse("qubit/StateTransfer-v0"), checks=["bounds"])
-    assert two_level.pending == ("independent_model",)
+    assert two_level.pending == ()
+    lam = verify_pulse(reference_pulse("transfer/LambdaSTIRAP-v0"), checks=["bounds"])
+    assert lam.pending == ("independent_model",)
     dicke = verify_pulse(
         Pulse.from_actions(np.zeros((4, 1)), 0.1, task_id="battery/Dicke-v0"), checks=["bounds"]
     )
@@ -463,7 +494,7 @@ def test_failure_outranks_incomplete_and_error_outranks_failure():
     ("kwargs", "match"),
     [
         ({"checks": []}, "empty"),
-        ({"checks": ["truncation"]}, "not implemented"),
+        ({"checks": ["robustness"]}, "not implemented"),
         ({"checks": ["nonsense"]}, "unknown"),
         ({"bits": 1}, "bits"),
         ({"converter_tol": -1.0}, "converter_tol"),
@@ -519,7 +550,13 @@ def test_cli_pass_fail_incomplete_exit_codes(xgate, tmp_path, capsys):
     good = tmp_path / "good.json"
     xgate.to_json(good)
     code, out = _cli(capsys, "verify-pulse", str(good), "--json")
-    assert code == 4  # pending checks of the design keep the overall status incomplete
+    assert code == 0
+    assert json.loads(out)["status"] == "pass"
+
+    lam = tmp_path / "lambda.json"
+    reference_pulse("transfer/LambdaSTIRAP-v0").to_json(lam)
+    code, out = _cli(capsys, "verify-pulse", str(lam), "--json")
+    assert code == 4  # no independent model for this task yet: pending
     assert json.loads(out)["status"] == "incomplete"
     assert json.loads(out)["stage_status"] == "pass"
 
@@ -534,10 +571,10 @@ def test_cli_pass_fail_incomplete_exit_codes(xgate, tmp_path, capsys):
     assert json.loads(out)["status"] == "incomplete"
 
     code, out = _cli(capsys, "verify-pulse", str(good), "--bits", "12")
-    assert code == 4
-    assert "implemented checks: pass  (6/6" in out
-    assert "overall: incomplete  (6/9" in out
-    assert "pending (not implemented yet): truncation, quantum_channel" in out
+    assert code == 0
+    assert "implemented checks: pass  (9/9" in out
+    assert "overall: pass  (9/9" in out
+    assert "pending (not implemented yet): none" in out
 
 
 @needs_x64
@@ -554,3 +591,144 @@ def test_cli_rejects_nan_and_missing_files(xgate, tmp_path, capsys):
     code, out = _cli(capsys, "verify-pulse", str(tmp_path / "missing.json"), "--json")
     assert code == 1
     assert json.loads(out)["error"]["code"] == "invalid_argument"
+
+
+# --------------------------------------------------------------------------- stage 2
+def asymmetric(task_id: str, seed: int = 3, **kwargs: object) -> Pulse:
+    """Random first channel and constant other channels: sensitive to signs and channel order."""
+    env = qenvs.make(task_id, **kwargs)
+    b = float(env.action_bound)
+    a = np.random.default_rng(seed).uniform(-b, b, (env.horizon, env.action_dim))
+    a[:, 1:] = 0.3 * b
+    return Pulse.from_actions(a, env.dt, task_id=task_id, task_kwargs=kwargs)
+
+
+def test_truncation_flags_two_levels():
+    """Injected: two levels instead of three. A fast pulse populates the second excited level."""
+    report = verify_pulse(asymmetric("transmon/XGate-v0", levels=2), checks=["truncation"])
+    trunc = report.check("truncation")
+    assert trunc.status == "fail", trunc.details
+    assert trunc.details["cuts"] == [2, 3, 4]
+    assert trunc.details["change_first"]["leakage"] > 1e-3
+
+
+def test_truncation_reports_converged_peaks(xgate):
+    trunc = verify_pulse(xgate, checks=["truncation"]).check("truncation")
+    assert trunc.status == "pass"
+    peaks = trunc.details["peaks"]
+    assert peaks["subgrid_converged"]
+    # the transient leakage inside the pulse is far above the final one
+    assert peaks["max_leakage"] > 100 * trunc.details["leakage"][0]
+    assert peaks["max_top_level_population"] > 0
+
+
+def test_cr_gate_needs_four_levels():
+    """The CR reference pulse changes by about 3.6e-4 from 3 to 4 levels and converges at 4."""
+    p = reference_pulse("transmon/CRGate-v0")
+    at3 = verify_pulse(p, checks=["truncation"]).check("truncation")
+    assert at3.status == "fail"
+    assert 1e-4 < at3.details["change_first"]["objective"] < 1e-3
+    assert at3.details["change_second"]["objective"] < 1e-5
+    four = with_metadata(p, task_kwargs={"levels": 4})
+    at4 = verify_pulse(four, checks=["truncation"]).check("truncation")
+    assert at4.status == "pass", at4.details
+    assert at4.details["cuts"] == [4, 5, 6]
+
+
+def test_stabiliser_states_are_a_2_design():
+    for n_qubits, d, count in ((1, 2, 6), (2, 4, 60)):
+        psi = verify._stabiliser_states(n_qubits)
+        assert psi.shape == (d, count)
+        assert np.allclose(np.linalg.norm(psi, axis=0), 1.0)
+        overlaps = np.abs(psi.conj().T @ psi) ** 4
+        assert np.isclose(overlaps.mean(), 2.0 / (d * (d + 1)))  # frame potential of a 2-design
+
+
+def test_channel_average_equals_gate_fidelity_with_leakage():
+    """The 2-design average of the state fidelities is the leaky average gate fidelity."""
+    ch = verify_pulse(asymmetric("transmon/CRGate-v0"), checks=["quantum_channel"]).check(
+        "quantum_channel"
+    )
+    assert ch.details["n_inputs"] == 60
+    assert ch.details["fidelity_env"] < 0.9  # far from the target, with leakage
+    assert ch.details["average_fidelity_error"] < (1e-10 if X64 else 1e-3)
+
+
+class _TransposedMap(GateControl):
+    """Injected: the step superoperator transposed in the map path."""
+
+    def step_propagator(self, action):
+        return super().step_propagator(action).T
+
+
+def test_transposed_superoperator_fails_channel():
+    base = qenvs.make("transmon/XGate-v0", t1_us=5.0, t2_us=4.0)
+    env = _TransposedMap(**{f.name: getattr(base, f.name) for f in dataclasses.fields(base)})
+    p = asymmetric("transmon/XGate-v0", t1_us=5.0, t2_us=4.0)
+    report = verify_pulse(p, env, checks=["quantum_channel"])
+    ch = report.check("quantum_channel")
+    assert ch.status == "fail", ch.details
+    assert ch.details["max_trace_distance"] > 1e-3
+
+
+class _SwappedIQ(Transmon):
+    def controls(self):
+        return super().controls()[::-1]
+
+
+class _FlippedTransmon(Transmon):
+    def drift(self):
+        n = jnp.arange(self.levels, dtype=float)
+        return dq.asqarray(jnp.diag(-self.delta * n + 0.5 * self.alpha * n * (n - 1)) + 0j)
+
+
+class _FlippedQubit(TwoLevel):
+    def drift(self):
+        return -0.5 * self.detuning * dq.sigmaz()
+
+
+class _FlippedBias(LandauZener):
+    def controls(self):
+        return [-0.5 * dq.sigmaz()]
+
+
+@pytest.mark.parametrize(
+    ("task_id", "kwargs", "model"),
+    [
+        ("transmon/XGate-v0", {}, _SwappedIQ()),
+        ("transmon/XGate-v0", {"detuning_ghz": 0.005}, _FlippedTransmon(detuning_ghz=0.005)),
+        ("qubit/StateTransfer-v0", {"detuning": 0.5}, _FlippedQubit(detuning=0.5)),
+        ("qubit/LandauZener-v0", {}, None),
+    ],
+    ids=["iq-swapped", "transmon-detuning-sign", "qubit-detuning-sign", "lz-bias-sign"],
+)
+def test_wrong_model_fails_independent_model(task_id, kwargs, model):
+    """Injected: channel order or a sign in the replayed model; the solver agrees with the model."""
+    pytest.importorskip("qutip")
+    base = qenvs.make(task_id, **kwargs)
+    if model is None:
+        model = _FlippedBias(initial_angle=base.model.initial_angle)
+    env = dataclasses.replace(base, model=model)
+    p = asymmetric(task_id, **kwargs)
+    report = verify_pulse(p, env, checks=["independent_model"])
+    ind = report.check("independent_model")
+    assert ind.status == "fail", ind.details
+    assert ind.details["tolerance_source"] == "measured"
+    correct = verify_pulse(p, checks=["independent_model"]).check("independent_model")
+    assert correct.status == "pass", correct.details
+
+
+def test_missing_qutip_is_never_a_pass(xgate, monkeypatch):
+    monkeypatch.setitem(sys.modules, "qutip", None)
+    report = verify_pulse(xgate)
+    ind = report.check("independent_model")
+    assert ind.status == "skip"
+    assert "qutip" in ind.details["reason"]
+    assert report.status == "incomplete"
+
+
+def test_dicke_truncation_stays_pending():
+    p = Pulse.from_actions(np.zeros((4, 1)), 0.1, task_id="battery/Dicke-v0")
+    report = verify_pulse(p, checks=["truncation", "bounds"])
+    assert statuses(report) == {"bounds": "pass"}
+    assert "truncation" in report.pending
