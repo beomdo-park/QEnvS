@@ -8,6 +8,7 @@ all mutable data lives in :class:`EnvState`, so ``step`` can be ``jit``-ed and
 from __future__ import annotations
 
 import abc
+from typing import ClassVar
 
 import equinox as eqx
 from dynamiqs import QArray
@@ -42,6 +43,10 @@ class TimeStep(eqx.Module):
 class Environment(eqx.Module):
     """Abstract functional environment."""
 
+    #: Actions are control amplitudes of a ``model`` held for ``dt``. False for tasks whose
+    #: actions are gate angles; amplitude errors, pulses and state observations reject those.
+    pulse_controls: ClassVar[bool] = True
+
     @property
     @abc.abstractmethod
     def action_dim(self) -> int:
@@ -55,7 +60,7 @@ class Environment(eqx.Module):
     @property
     @abc.abstractmethod
     def action_bound(self) -> float:
-        """Actions are clipped to ``[-action_bound, action_bound]``."""
+        """Actions are clipped to ``[-action_bound, action_bound]`` if ``pulse_controls``."""
 
     @property
     @abc.abstractmethod

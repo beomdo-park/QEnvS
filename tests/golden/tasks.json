@@ -128,6 +128,18 @@
     "reference_return": 0.9999999999920284,
     "zero_return": 0.0
   },
+  "rewind/Practice-v0": {
+    "action_bound": 3.141592653589793,
+    "action_dim": 63,
+    "fixed_actions_score": 0.2468068559777104,
+    "horizon": 4,
+    "info_keys": [
+      "calls_used"
+    ],
+    "observation_dim": 1,
+    "reference_score": 0.9330126978967713,
+    "zero_score": 0.5000000000000001
+  },
   "transfer/LambdaSTIRAP-v0": {
     "action_bound": 1.0,
     "action_dim": 2,

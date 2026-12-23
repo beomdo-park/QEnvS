@@ -54,6 +54,13 @@ class WrappedState(eqx.Module):
         return self.base.t
 
 
+def require_pulse_controls(env: Environment, what: str) -> None:
+    """Raise ``ValueError`` if the actions of ``env`` are not control amplitudes."""
+    if not getattr(env, "unwrapped", env).pulse_controls:
+        msg = f"{what} needs a task with control pulses; {type(env).__name__} has gate angles"
+        raise ValueError(msg)
+
+
 class Wrapper(Environment):
     """Environment that delegates to ``env``; subclasses override what they change.
 

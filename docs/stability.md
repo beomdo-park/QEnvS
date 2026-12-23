@@ -19,7 +19,7 @@ Public API means everything importable without a leading underscore from `qenvs`
 `qenvs.wrappers.vector`, `qenvs.wrappers.randomization`, `qenvs.wrappers.control`,
 `qenvs.wrappers.observation`), `qenvs.observables`, `qenvs.pulses`, `qenvs.distributions`,
 `qenvs.robust`, `qenvs.trajectories`, `qenvs.keys`, `qenvs.validation` (including
-`qenvs.validation.generic`) and
+`qenvs.validation.generic`), `qenvs.certificates` and
 `qenvs.registry`. Use `Environment.info(state)` for
 diagnostics; methods starting with `_` (for example `Environment._info`) are internal.
 `qenvs.toolkit` is the plain-dict layer behind the CLI and follows the CLI rules below.

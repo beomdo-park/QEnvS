@@ -14,6 +14,8 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 
+from qenvs import keys
+from qenvs.envs.base import Environment
 from qenvs.models.base import Model
 from qenvs.registry import make, registry
 from qenvs.validation import run_all
@@ -56,6 +58,14 @@ def task_info(task_id: str) -> dict[str, object]:
     """Full metadata of one task, including default env dimensions."""
     spec = registry[task_id]
     env = spec.factory()
+    defaults: dict[str, object] = {
+        "horizon": int(env.horizon),
+        "action_dim": int(env.action_dim),
+        "action_bound": float(env.action_bound),
+        "observation_dim": int(env.observation_dim),
+    }
+    if env.pulse_controls:
+        defaults |= {"dt": float(env.dt), "open_system": bool(env.model.is_open)}
     return {
         "id": spec.id,
         "model": spec.model,
@@ -64,14 +74,7 @@ def task_info(task_id: str) -> dict[str, object]:
         "kwargs": dict(spec.kwargs),
         "units": dict(spec.units),
         "reference_policy": spec.reference is not None,
-        "defaults": {
-            "horizon": int(env.horizon),
-            "dt": float(env.dt),
-            "action_dim": int(env.action_dim),
-            "action_bound": float(env.action_bound),
-            "observation_dim": int(env.observation_dim),
-            "open_system": bool(env.model.is_open),
-        },
+        "defaults": defaults,
         "usage": {
             "python": f'env = qenvs.make("{spec.id}"); state, ts = env.reset(key); '
             "state, ts = env.step(state, action)",
@@ -95,6 +98,9 @@ def run_rollout(
     env = make(task_id, **kwargs)
     shape = (env.horizon, env.action_dim)
     spec = registry[task_id]
+    if policy == "pi-pulse" and not env.pulse_controls:
+        msg = f"task {task_id!r} has no control pulses; use reference, zero or random"
+        raise ValueError(msg)
     if policy == "reference":
         if spec.reference is None:
             msg = (
@@ -110,6 +116,8 @@ def run_rollout(
         key = jax.random.PRNGKey(seed)
         b = env.action_bound
         actions = jax.random.uniform(key, shape, minval=-b, maxval=b)
+    if not env.pulse_controls:
+        return _gate_rollout(task_id, env, policy, seed, actions, kwargs)
     actions = jnp.clip(actions, -env.action_bound, env.action_bound)
     state, rewards = env.rollout(actions, jax.random.PRNGKey(seed))
     final_info = {k: float(v) for k, v in env.info(state).items()}
@@ -136,6 +144,37 @@ def run_rollout(
         "return": float(rewards.sum()),
         "rewards": [float(r) for r in rewards],
         "final": final_info,
+    }
+
+
+def _gate_rollout(
+    task_id: str,
+    env: Environment,
+    policy: str,
+    seed: int,
+    actions: jax.Array,
+    kwargs: dict[str, object],
+) -> dict[str, object]:
+    """:func:`run_rollout` for a task whose actions are gate angles (no model, no dt)."""
+    # random actions were drawn from PRNGKey(seed); the episode uses a different key
+    state, rewards = env.rollout(actions, keys.episode_key(jax.random.PRNGKey(seed), 0))
+    return {
+        "task": task_id,
+        "model": registry[task_id].model,
+        "qenvs_version": environment_info()["qenvs"],
+        "policy": policy,
+        "seed": seed,
+        "kwargs": dict(kwargs),
+        "units": dict(registry[task_id].units),
+        "horizon": int(env.horizon),
+        "actions": {
+            "shape": list(actions.shape),
+            "mean_abs": float(jnp.mean(jnp.abs(actions))),
+        },
+        "return": float(rewards.sum()),
+        "rewards": [float(r) for r in rewards],
+        "final": {k: float(v) for k, v in env.info(state).items()},
+        "exact_score": float(env.evaluate(actions)),
     }
 
 

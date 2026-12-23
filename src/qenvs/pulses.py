@@ -111,6 +111,9 @@ def _task_units(task_id: str) -> tuple[str, str]:
         known = ", ".join(sorted(registry))
         msg = f"unknown task id {task_id!r}; known: {known}"
         raise KeyError(msg) from e
+    if "angle" in spec.units:
+        msg = f"the actions of {task_id!r} are gate angles, not a pulse"
+        raise ValueError(msg)
     hardware = spec.units.get("time", "").lstrip().startswith("ns")
     return (UNITS_RAD_PER_NS if hardware else UNITS_DIMENSIONLESS), spec.model
 

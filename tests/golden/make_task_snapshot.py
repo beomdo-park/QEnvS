@@ -37,6 +37,17 @@ def snapshot(task_id: str) -> dict[str, object]:
     spec = qenvs.registry[task_id]
     env = qenvs.make(task_id)
     zeros = jnp.zeros((env.horizon, env.action_dim))
+    if not env.pulse_controls:  # gate angles: exact scores instead of sampled rewards
+        return {
+            "horizon": int(env.horizon),
+            "action_dim": int(env.action_dim),
+            "action_bound": float(env.action_bound),
+            "observation_dim": int(env.observation_dim),
+            "info_keys": sorted(env.info(env.reset(jax.random.PRNGKey(0))[0])),
+            "zero_score": float(env.evaluate(zeros)),
+            "fixed_actions_score": float(env.evaluate(fixed_pulse(env))),
+            "reference_score": float(env.evaluate(jnp.asarray(spec.reference(env)))),
+        }
     state, rewards = env.rollout(fixed_pulse(env))
     info = env.info(state)
     out: dict[str, object] = {

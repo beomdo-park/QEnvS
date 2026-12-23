@@ -12,4 +12,6 @@
 
 ::: qenvs.envs.gate.GateControl
 
+::: qenvs.envs.rewind
+
 ::: qenvs.registry

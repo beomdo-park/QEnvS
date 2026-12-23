@@ -43,7 +43,7 @@ sys.path.insert(0, str(GOLDEN))
 import make_task_snapshot  # noqa: E402
 
 RUN_KEY = jax.random.PRNGKey(20261015)
-TASKS = sorted(qenvs.registry)
+TASKS = sorted(t for t in qenvs.registry if qenvs.make(t).pulse_controls)
 INF = math.inf
 
 SX = np.array([[0, 1], [1, 0]], dtype=complex)

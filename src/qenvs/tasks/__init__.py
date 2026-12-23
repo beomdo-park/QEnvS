@@ -8,6 +8,7 @@ from qenvs.tasks import (
     landau_zener,
     qubit,
     qubit_battery,
+    rewind,
     transmon,
 )
 
@@ -19,5 +20,6 @@ __all__ = [
     "landau_zener",
     "qubit",
     "qubit_battery",
+    "rewind",
     "transmon",
 ]

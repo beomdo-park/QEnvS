@@ -7,6 +7,14 @@ suffix (`-vN`); a released task is never changed in place.
 
 ### Added
 
+- `rewind/Practice-v0` and `qenvs.envs.UnitaryRewind`: undo an unknown qubit rotation after
+  using it 3 times, with two memory qubits owned by the agent and one sampled pass or fail bit
+  as the reward. Actions are 63 rotation angles or 8 x 8 unitaries. Ships with 8 validation
+  checks. Design in `docs/design/unitary-rewind.md`.
+- `qenvs.certificates`: a stored proof that no controller without joint processing of
+  different received qubits scores above 0.830971 on this task, checked with NumPy only.
+- `Environment.pulse_controls`: false for tasks whose actions are gate angles. Pulse export,
+  amplitude errors, finite resolution and observation modes reject such tasks.
 - `qubit/LandauZener-v0` and `qenvs.models.LandauZener`: a fixed avoided crossing with the
   energy bias as the control (optional `sigma_y/2` control for counterdiabatic driving, pure
   dephasing), with a time-optimal reference pulse, 15 validation checks (asymptotic and exact

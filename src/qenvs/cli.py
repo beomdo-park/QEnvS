@@ -69,10 +69,13 @@ def cmd_info(args: argparse.Namespace) -> int:
 def cmd_run(args: argparse.Namespace) -> int:
     """Open-loop rollout with a reference policy."""
     out = toolkit.run_rollout(args.task, policy=args.policy, seed=args.seed, **_parse_kv(args.set))
+    dt = f" dt={out['dt']}" if "dt" in out else ""
     text = (
-        f"{out['task']} policy={out['policy']} horizon={out['horizon']} dt={out['dt']}\n"
+        f"{out['task']} policy={out['policy']} horizon={out['horizon']}{dt}\n"
         f"return={out['return']:.6f}  final={json.dumps(out['final'])}"
     )
+    if "exact_score" in out:
+        text += f"\nexact pass probability of this policy: {out['exact_score']:.6f}"
     _emit(out, args.json, text)
     return 0
 
