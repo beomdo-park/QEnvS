@@ -1,6 +1,6 @@
 # Unitary-rewind task
 
-Status: Proposed
+Status: Accepted
 Owner: @beomdo-park
 Issue: #26
 
