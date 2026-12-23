@@ -48,6 +48,8 @@ def controller_unitary(angles: Array) -> Array:
     entry of :data:`PAULI_LABELS`, so ``R_1`` acts first. The qubit order is ``S, M1, M2``.
     """
     angles = jnp.asarray(angles)
+    # half precision would give matrices that fail the unitarity test
+    angles = angles.astype(jnp.promote_types(angles.dtype, jnp.float32))
     paulis = jnp.asarray(_PAULIS, dtype=jnp.result_type(angles.dtype, jnp.complex64))
 
     def rotate(w: Array, x: tuple[Array, Array]) -> tuple[Array, None]:
@@ -201,11 +203,11 @@ class UnitaryRewind(Environment):
 
     def evaluate_unitaries(self, ws: Array) -> Array:
         """:meth:`evaluate` for unitaries ``(horizon, 8, 8)`` that do not depend on ``U``."""
-        self._check_length(ws)
         return jnp.mean(self.pass_probabilities(ws, jnp.asarray(icosahedral_rotations())))
 
     def pass_probabilities(self, ws: Array, rotations: Array) -> Array:
         """Pass probability for each given hidden rotation, shape ``(len(rotations),)``."""
+        self._check_length(ws)
         dtype = jnp.result_type(complex)
 
         def one(u: Array) -> Array:

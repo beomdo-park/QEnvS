@@ -19,6 +19,9 @@ import benchmark_battery  # noqa: E402
 import finite_resolution_landau_zener  # noqa: E402
 import grape_jax  # noqa: E402
 import ppo_jax  # noqa: E402
+import rewind_parameter_shift  # noqa: E402
+
+import qenvs  # noqa: E402
 
 TASK = "qubit/StateTransfer-v0"
 
@@ -212,3 +215,11 @@ def test_ppo_forwards_the_dicke_emission_rate():
     )
     assert out["task_kwargs"]["gamma"] == 0.05
     assert out["hyperparameters"]["discount"] == 0.99
+
+
+# ------------------------------------------------------------------ unitary rewind
+def test_rewind_learner_improves_from_rewards_only():
+    env = qenvs.make("rewind/Practice-v0")
+    scores, ws = rewind_parameter_shift.train(env, 0, 200_000, batch=1024, lr=0.08, evaluations=5)
+    assert scores[-1] > 0.45  # random unitaries score 0.25 on average
+    assert np.abs(ws @ ws.conj().swapaxes(1, 2) - np.eye(8)).max() < 1e-5

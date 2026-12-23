@@ -8,6 +8,9 @@ Two reference controllers ship in `examples/` and are exercised by `tests/test_e
 | `examples/ppo_jax.py` | Vectorised PPO (closed loop) | `num_envs` environments stepped with `jax.vmap(env.step)`, `lax.scan` rollouts, GAE, clipped objective, entropy bonus; Gaussian MLP policy and value MLP in `equinox`, optimised with `optax`. The whole run is one jitted `lax.scan` over updates. |
 | `examples/benchmark.py` | Driver | Runs both on `qubit/StateTransfer-v0` (closed, and open with `gamma1=0.1`) over 3 seeds and prints the table below. |
 
+The unitary-rewind task has its own baseline, `examples/rewind_parameter_shift.py`; its results are on
+the [model page](models/unitary_rewind.md#baseline).
+
 The numbers below are **smoke-scale and not tuned**: default hyper-parameters, three seeds,
 about one minute of CPU in total. They are a regression reference for the environments and
 the examples, not a leaderboard.
@@ -224,7 +227,7 @@ python examples/benchmark.py --json --out bench.json
 python examples/grape_jax.py --steps 200 --lr 0.1 --set horizon=10 --set dt=0.2 --json
 python examples/grape_jax.py --set gamma1=0.1 --set horizon=10 --set dt=0.2
 python examples/ppo_jax.py --num-envs 256 --updates 50 --set horizon=10 --set dt=0.2
-JAX_PLATFORMS=cpu pytest tests/test_examples.py     # 13 tests, about 55 s on CPU
+JAX_PLATFORMS=cpu pytest tests/test_examples.py     # 15 tests, about 70 s on CPU
 ```
 
 `--set key=value` values are JSON-parsed like in the `qenvs` CLI. `optax` is needed

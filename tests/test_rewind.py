@@ -139,6 +139,27 @@ def test_angles_and_matrices_give_the_same_episodes(env):
     np.testing.assert_array_equal(by_angle, by_matrix)
 
 
+def test_half_precision_angles_are_not_a_zero_score(env):
+    # float16 cosines alone would fail the unitarity test, so every reward would be 0
+    half = stored_controller(env).astype(jnp.float16)
+    assert float(env.evaluate(half)) == pytest.approx(0.933, abs=2e-3)
+
+
+def test_no_better_gates_without_memory(env):
+    # local optimality of the 19/30 controller in all directions that leave the memory alone
+    ws = jnp.asarray(checks.gates_without_memory())
+    on_s = [k for k, p in enumerate(rewind.PAULI_LABELS) if p.endswith("II")]
+
+    def score(x):
+        angles = jnp.zeros((4, 63)).at[:, jnp.array(on_s)].set(x)
+        return env.evaluate_unitaries(jax.vmap(controller_unitary)(angles) @ ws)
+
+    x0 = jnp.zeros((4, 3))
+    assert float(jnp.abs(jax.grad(score)(x0)).max()) < 1e-4
+    hessian = np.asarray(jax.hessian(score)(x0)).reshape(12, 12)
+    assert np.linalg.eigvalsh(hessian).max() < 1e-4
+
+
 def test_vmap_over_actions_and_keys(env):
     ws = jnp.asarray(np.stack([random_unitaries(s) for s in range(5)]))
     ks = jax.random.split(KEY, 5)
@@ -166,6 +187,8 @@ def test_wrong_lengths_and_call_numbers():
         UnitaryRewind(calls=3.0)
     with pytest.raises(ValueError, match="expected 4 steps"):
         UnitaryRewind().evaluate(jnp.zeros((3, 63)))
+    with pytest.raises(ValueError, match="expected 4 steps"):
+        UnitaryRewind().pass_probabilities(jnp.zeros((8, 8, 8)), jnp.eye(2)[None])
     with pytest.raises(ValueError, match="no stored controller"):
         stored_controller(UnitaryRewind(calls=2))
 
@@ -295,6 +318,7 @@ def test_pulse_tools_reject_the_task(env):
     from qenvs.distributions import Normal
     from qenvs.pulses import Pulse
     from qenvs.wrappers.control import ControlErrors, FiniteResolution
+    from qenvs.wrappers.core import Wrapper
     from qenvs.wrappers.randomization import ParameterRandomization
 
     for build in (
@@ -305,6 +329,8 @@ def test_pulse_tools_reject_the_task(env):
     ):
         with pytest.raises(ValueError, match="gate angles"):
             build()
+    assert not Wrapper(env).pulse_controls
+    assert Wrapper(qenvs.make("qubit/StateTransfer-v0")).pulse_controls
     with pytest.raises(TypeError, match="environment with a Model"):
         ParameterRandomization(env, {"delta": Normal(0.1)})
 

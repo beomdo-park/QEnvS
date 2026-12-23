@@ -52,8 +52,9 @@ env.evaluate(actions)  # 0.933013
 
 | score | meaning |
 |---|---|
-| 0.4583 | measure three probes one by one, then rotate |
-| 0.5000 | idle control: all angles zero, or no memory gate at all |
+| 0.5000 | idle control, all angles zero |
+| 0.6333 | best controller found that never touches the memory: four fixed gates on $S$ |
+| 0.6604 | best controller found without joint processing, with local measurements and feed-forward |
 | 0.830971 | certified upper bound without joint processing, any memory size |
 | 0.933013 | best known controller, equal to the known optimum for a fixed order of calls |
 
@@ -64,6 +65,8 @@ env.evaluate(actions)  # 0.933013
   entangled state belong to the same group, and a qubit sent out keeps the group it came from.
 - Operations act inside one group. Between groups only classical results may be used. Two systems may
   exchange places (a SWAP); this does not change their groups.
+- A system cannot belong to the group of a qubit that has not been received yet. A group of ancillas
+  alone adds nothing: it can be counted as part of the input's group.
 
 The case of a fresh Bell pair shows why ancillas must be counted. Send one half into a call and
 measure the returned qubit together with the kept half: this is joint processing, because the
@@ -90,8 +93,12 @@ gives the bound. `qenvs.certificates.check_rewind_certificate` rebuilds all matr
 above the rounding error of a $256\times256$ eigenvalue problem (about $10^{-13}$). The bound covers three
 calls only.
 
-The bound is a relaxation: the best controller without joint processing may score less. Idle control
-already scores 0.5, so report scores against 0.5 and not against 0.
+**Scores between 0.6604 and 0.830971 are undecided.** The bound is a relaxation. Our best explicit
+controller without joint processing came from a numerical search (two qubits per group, two-outcome
+or four-outcome measurements, random starts) and reaches 0.6604. Different starts ended at different
+scores, so better ones may exist. A score up to 0.6333 does not even need
+the memory: rotations by 130.26 and 150.75 degrees about two axes at 96.95 degrees, applied in turn
+to $S$, reach $19/30$. Report scores against that value and not against 0 or idle control.
 
 ## Learning with rewards only
 
@@ -102,13 +109,31 @@ already scores 0.5, so report scores against 0.5 and not against 0.
   regenerates it. With $U$ known, one local gate scores 1.
 - Give the number of episodes including both sides of a parameter shift, and all seeds, also those
   that never pass the line.
-- Name the parametrisation. With a parameter-shift learner and 4 million episodes, 13 of 24 runs
-  passed the line when the learner multiplied small rotations onto the current matrices (scores 0.77
-  to 0.92), and 1 of 12 when it changed the 63 angles (0.71 to 0.85). The learner settings were not
-  tuned equally, so this is a warning and not a ranking.
-- Use many seeds. The spread between seeds is as large as the distance to the line.
+- Name the parametrisation and use many seeds; see the baseline below.
 - For a claim from sampled episodes, use fresh episodes of a fixed policy and a one-sided confidence
   limit above the line.
+
+### Baseline
+
+`examples/rewind_parameter_shift.py` learns from the rewards alone. In every episode it turns one of
+the four unitaries by $\pm90$ degrees about one Pauli axis, which gives an unbiased estimate of the
+derivative of the score, and it multiplies small rotations onto the unitaries. With 3.9 million
+episodes per run (batch 4096, `lr=0.04`, seeds 100 to 119):
+
+| result | value |
+|---|---|
+| runs above 0.830971 | 17 of 20 |
+| episodes until the exact score passes the line | median 2.5 million, fastest 1.8 million |
+| final score | median 0.913, range 0.791 to 0.922 |
+
+The learning rate was chosen on other seeds: with 0.015 only 13 of 24 runs passed the line.
+
+**Learn small rotations around the current unitary, not 63 absolute angles.** The same estimator with
+the angles themselves as parameters, random at the start, passed the line in 2 of 30 runs over four
+learning rates. The reason is geometry. At zero angles the 63 directions act with equal strength. For
+angles drawn from the full period about 29 percent of the directions act with less than 0.3 of
+that strength, and some have no effect. A learner that only has the angle interface, such as a
+Gymnasium agent, meets this problem.
 
 ## Validation
 
@@ -116,7 +141,7 @@ already scores 0.5, so report scores against 0.5 and not against 0.
 |---|---|
 | `one_call_optimum`, `three_call_optimum` | known optima $1/2$ and $(2+\sqrt3)/4$ |
 | `no_joint_processing_bound` | all inequalities of the certificate |
-| `measure_and_rotate_below_bound` | explicit controller without joint processing |
+| `score_without_memory` | four fixed gates on $S$ reach $19/30$ |
 | `group_average_is_haar` | Euler-angle quadrature of the Haar measure, 3 and 4 calls |
 | `sampled_reward` | 20000 sampled episodes against the exact probability |
 | `idle_control` | $\lvert\mathrm{tr}\,U^4\rvert^2/4$ |

@@ -76,7 +76,7 @@ rounding errors. The published number is rounded up. No solver is a dependency.
 1. The stored controllers reach the known optima 1/2 (1 call) and 0.933013 (3 calls).
 2. The certificate holds and gives 0.830971. A lower bound, a changed sign, a missing cut and a
    missing route are rejected.
-3. A measure-and-rotate controller scores below the line.
+3. The stored gates that never touch the memory score 19/30.
 4. The group average agrees with a quadrature of the Haar measure.
 5. The environment agrees with a QuTiP simulation built gate by gate.
 6. Sampled rewards agree with the exact probability.
@@ -101,3 +101,6 @@ SU(2), changes to released tasks.
 - A matrix may differ from a unitary by `UNITARY_TOL = 1e-4` per entry, which float32 needs. Stretching
   a matrix inside this tolerance raised the score by up to 4e-4. The environment now moves each
   accepted matrix to the nearest unitary with one Newton step, which leaves less than 1e-6.
+- Gate 3 was a measure-and-rotate controller at first. That check never ran the environment, and its
+  score (0.4583) is below what four fixed gates on `S` reach without any memory (0.6333), so the
+  gates replaced it.

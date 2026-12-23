@@ -11,6 +11,8 @@ suffix (`-vN`); a released task is never changed in place.
   using it 3 times, with two memory qubits owned by the agent and one sampled pass or fail bit
   as the reward. Actions are 63 rotation angles or 8 x 8 unitaries. Ships with 8 validation
   checks. Design in `docs/design/unitary-rewind.md`.
+- `examples/rewind_parameter_shift.py`: a learner that uses only the pass or fail bits. It
+  scores above the certified line in 17 of 20 runs with 3.9 million episodes each.
 - `qenvs.certificates`: a stored proof that no controller without joint processing of
   different received qubits scores above 0.830971 on this task, checked with NumPy only.
 - `Environment.pulse_controls`: false for tasks whose actions are gate angles. Pulse export,

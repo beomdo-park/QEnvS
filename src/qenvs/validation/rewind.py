@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from itertools import product
-
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -73,36 +71,31 @@ def check_certificate() -> CheckResult:
     )
 
 
-def measure_and_rotate_score() -> float:
-    """Best final rotation after measuring three probes one by one: no joint processing.
+def gates_without_memory() -> np.ndarray:
+    """The best fixed gates found on ``S`` alone, as four unitaries on ``S, M1, M2``.
 
-    The input waits in the memory. Probes in ``|0>``, ``|+>`` and ``|+i>`` pass through ``U``
-    and are measured in the Z, X and Y basis. For the outcome string ``b`` the best rotation is
-    the top eigenvector of ``E[p(b|U) q q^T]`` with ``q`` the quaternion of ``U``.
+    Two rotations alternate: by 130.26 degrees about ``z`` and by 150.75 degrees about an axis
+    at 96.95 degrees to ``z``. Found by BFGS from 24 random starts; 19/30 was read off the result.
     """
-    us = icosahedral_rotations()
-    s = 0.5**0.5
-    bases = [np.eye(2), np.array([[s, s], [s, -s]]), np.array([[s, s], [1j * s, -1j * s]])]
-    # U = q0 - i (q1 X + q2 Y + q3 Z)
-    q = np.stack([us[:, 0, 0].real, -us[:, 1, 0].imag, us[:, 1, 0].real, -us[:, 0, 0].imag], 1)
-    total = 0.0
-    for outcome in product((0, 1), repeat=3):
-        p = np.ones(len(us))
-        for b, k in zip(bases, outcome, strict=True):
-            p = p * np.abs(np.einsum("i,nij,j->n", b[:, k].conj(), us, b[:, 0])) ** 2
-        total += np.linalg.eigvalsh(np.einsum("n,ni,nj->ij", p, q, q) / len(us))[-1]
-    return float(total)
+    x, z = np.array([[0, 1], [1, 0]]), np.diag([1, -1])
+    tilt = np.radians(96.9482)
+    gates = []
+    for degrees, axis in ((130.2621, z), (150.7467, np.cos(tilt) * z + np.sin(tilt) * x)):
+        half = np.radians(degrees) / 2
+        gate = np.cos(half) * np.eye(2) - 1j * np.sin(half) * axis
+        gates.append(np.kron(gate, np.eye(4)))
+    return np.array(gates * 2)
 
 
-def check_measure_and_rotate() -> CheckResult:
-    """A controller without joint processing stays below the bound."""
-    score = measure_and_rotate_score()
+def check_no_memory() -> CheckResult:
+    """Four gates on ``S`` alone reach 19/30: a score up to there needs no memory."""
+    score = float(UnitaryRewind().evaluate_unitaries(jnp.asarray(gates_without_memory())))
     return result(
-        "measure_and_rotate_below_bound",
-        "constraint",
-        max(0.0, score - REWIND_NO_JOINT_BOUND),
-        0.0,
-        f"measuring each returned qubit scores {score:.4f}",
+        "score_without_memory",
+        "closed-form",
+        score - 19 / 30,
+        1e-5,
+        f"fixed gates on S alone score {score:.6f} = 19/30",
         MODEL,
     )
 
@@ -211,7 +204,7 @@ CHECKS = (
     check_one_call,
     check_three_calls,
     check_certificate,
-    check_measure_and_rotate,
+    check_no_memory,
     check_group_average,
     check_sampled_reward,
     check_known_rotation,

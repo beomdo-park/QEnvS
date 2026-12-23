@@ -119,6 +119,8 @@ def measure(which: str, path: str, stage: str = "1", only: str | None = None) ->
                 if kw is None:
                     continue
                 env = qenvs.make(tid, **kw)
+                if not env.pulse_controls:
+                    continue
                 key = type(env.model).__name__ + (":open" if env.model.is_open else "")
                 for label, (a, extra) in pulses(which, env, spec).items():
                     kwargs = dict(kw)
