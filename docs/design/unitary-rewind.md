@@ -2,7 +2,7 @@
 
 Status: Proposed
 Owner: @beomdo-park
-Issue: none yet
+Issue: #26
 
 ## Problem
 
@@ -98,3 +98,6 @@ SU(2), changes to released tasks.
 - An external design review found that the first definition of joint processing did not cover a fresh
   entangled pair whose halves are used on both sides of a call. The group definition above replaces
   it; the bound did not change.
+- A matrix may differ from a unitary by `UNITARY_TOL = 1e-4` per entry, which float32 needs. Stretching
+  a matrix inside this tolerance raised the score by up to 4e-4. The environment now moves each
+  accepted matrix to the nearest unitary with one Newton step, which leaves less than 1e-6.

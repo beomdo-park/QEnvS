@@ -7,9 +7,11 @@ eight lines, in time order ``A1 B1 A2 B2 A3 B3 A4 B4``, and its pass probability
 all received and another one on all sent lines, and in which partial transposition of a line
 flips the sign of its Pauli matrices.
 
-Without joint processing every classical branch follows a *route*: sent qubit ``i`` is made from
-one received qubit ``route[i] <= i``. Grouping each received qubit with the qubits made from it
-gives a product over groups, so the partial transpose over any union of groups is positive.
+Without joint processing every received qubit starts a group, every other quantum system of the
+controller belongs to one group, and only classical results pass between groups. Every classical
+branch then follows a *route*: sent qubit ``i`` comes from the group of received qubit
+``route[i] <= i``. The branch is a product over groups, so its partial transpose over any union of
+groups is positive.
 
 The certificate is a pair ``Y``, ``Z`` with, for every route,
 

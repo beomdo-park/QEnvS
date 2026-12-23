@@ -71,7 +71,10 @@ def _initial() -> Array:
 
 def _control(psi: Array, w: Array) -> Array:
     """Apply a controller unitary; a matrix that is not unitary destroys the state."""
-    unitary = jnp.max(jnp.abs(w.conj().T @ w - jnp.eye(8))) <= UNITARY_TOL
+    gram = w.conj().T @ w
+    unitary = jnp.max(jnp.abs(gram - jnp.eye(8))) <= UNITARY_TOL
+    # one Newton step to the nearest unitary: stretching W inside the tolerance gains no score
+    w = w @ (1.5 * jnp.eye(8) - 0.5 * gram)
     return jnp.where(unitary, psi @ w.T, jnp.zeros_like(psi))
 
 

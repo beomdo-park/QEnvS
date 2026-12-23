@@ -122,6 +122,14 @@ def test_a_matrix_that_is_not_unitary_fails(env, bad):
     assert float(rewards.sum()) == 0.0
 
 
+def test_stretching_a_matrix_inside_the_tolerance_gains_nothing(env):
+    ws = jax.vmap(controller_unitary)(stored_controller(env))
+    stretched = ws * (1 + 0.45 * rewind.UNITARY_TOL)
+    score = float(env.evaluate_unitaries(stretched))
+    assert score > 0.9  # accepted as unitary
+    assert abs(score - float(env.evaluate_unitaries(ws))) < 3e-6
+
+
 def test_angles_and_matrices_give_the_same_episodes(env):
     a = stored_controller(env)
     ws = jax.vmap(controller_unitary)(a)
