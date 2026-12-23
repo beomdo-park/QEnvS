@@ -66,14 +66,27 @@ def test_run_open_system_kwargs(capsys):
     assert res["final"]["fidelity"] == pytest.approx(0.0, abs=1e-8)
 
 
-def test_validate_text_and_json(capsys):
+def test_validate_json_text_and_markdown(capsys, monkeypatch):
+    results = []
+    validate = toolkit.validate
+    monkeypatch.setattr(toolkit, "validate", lambda: results.append(validate()) or results[-1])
+    code, out = _run(capsys, "validate", "--json")
+    res = json.loads(out)
+    assert code == 0
+    assert res["all_passed"]
+    assert {"qenvs", "dynamiqs", "jax"} <= set(res["environment"])
+
+    # the other formats print the same results: do not run every physics check again
+    monkeypatch.setattr(toolkit, "validate", lambda: results[0])
     code, out = _run(capsys, "validate")
     assert code == 0
     assert "PASS" in out and "FAIL" not in out
-    code, out = _run(capsys, "validate", "--json")
-    res = json.loads(out)
-    assert res["all_passed"]
-    assert {"qenvs", "dynamiqs", "jax"} <= set(res["environment"])
+    code, out = _run(capsys, "validate", "--markdown")
+    assert code == 0
+    assert out.startswith("**") and "| check | category |" in out
+    for model in ("TwoLevel", "QubitBattery", "DickeBattery", "LambdaSystem", "Transmon"):
+        assert f"## {model}" in out
+    assert "FAIL" not in out
 
 
 def test_unknown_policy_raises():
@@ -109,15 +122,6 @@ def test_run_output_schema(capsys):
         assert key in res
     assert res["solver"]["method"] == "Tsit5"
     assert len(res["rewards"]) == 3
-
-
-def test_validate_markdown_report(capsys):
-    code, out = _run(capsys, "validate", "--markdown")
-    assert code == 0
-    assert out.startswith("**") and "| check | category |" in out
-    for model in ("TwoLevel", "QubitBattery", "DickeBattery", "LambdaSystem", "Transmon"):
-        assert f"## {model}" in out
-    assert "FAIL" not in out
 
 
 @pytest.mark.parametrize(
