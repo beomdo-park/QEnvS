@@ -70,7 +70,7 @@ from jax import Array
 from qenvs import keys
 from qenvs.envs.base import Environment, TimeStep
 from qenvs.envs.gate import GateControl
-from qenvs.wrappers.core import WrappedState, Wrapper
+from qenvs.wrappers.core import WrappedState, Wrapper, require_pulse_controls
 
 MODES = ("state", "expectations", "correlations", "time")
 SHOT_MODES = ("expectations", "correlations")
@@ -291,6 +291,7 @@ class ObservationModel(Wrapper):
         diagnostics: bool = False,
         observables: Sequence[str] | None = None,
     ) -> None:
+        require_pulse_controls(env, "ObservationModel")
         if observation not in MODES:
             msg = f"observation must be one of {MODES}, got {observation!r}"
             raise ValueError(msg)

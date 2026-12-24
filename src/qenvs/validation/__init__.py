@@ -20,6 +20,7 @@ from qenvs.validation import (
     landau_zener,
     qubit,
     qubit_battery,
+    rewind,
     transmon,
 )
 from qenvs.validation.core import CheckResult, environment_info, result, skipped
@@ -33,6 +34,7 @@ MODULES = (
     transmon,
     cross_resonance,
     landau_zener,
+    rewind,
 )
 
 CHECKS: tuple[Callable[[], CheckResult], ...] = tuple(c for m in MODULES for c in m.CHECKS)

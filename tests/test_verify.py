@@ -34,7 +34,11 @@ from qenvs.verify import CHECKS, NOT_IMPLEMENTED, verify_pulse
 PREC = "float64" if bool(jax.config.jax_enable_x64) else "float32"
 
 X64 = bool(jax.config.jax_enable_x64)
-REFERENCE_TASKS = sorted(tid for tid, spec in registry.items() if spec.reference is not None)
+REFERENCE_TASKS = sorted(
+    tid
+    for tid, spec in registry.items()
+    if spec.reference is not None and qenvs.make(tid).pulse_controls
+)
 
 
 def reference_pulse(task_id: str, **kwargs: object) -> Pulse:

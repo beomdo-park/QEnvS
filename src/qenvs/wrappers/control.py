@@ -31,7 +31,7 @@ from jax import Array
 from qenvs import keys
 from qenvs.distributions import Distribution
 from qenvs.envs.base import Environment, TimeStep
-from qenvs.wrappers.core import WrappedState, Wrapper
+from qenvs.wrappers.core import WrappedState, Wrapper, require_pulse_controls
 
 CLIP_FRACTION = "clip_fraction"
 
@@ -100,6 +100,7 @@ class ControlErrors(Wrapper):
         *,
         correlated: bool = False,
     ) -> None:
+        require_pulse_controls(env, "ControlErrors")
         for name, dist in (
             ("amplitude_scale", amplitude_scale),
             ("offset", offset),
@@ -245,6 +246,7 @@ class FiniteResolution(Wrapper):
     gradient: str = eqx.field(static=True)
 
     def __init__(self, env: Environment, bits: int, *, gradient: str = "straight_through") -> None:
+        require_pulse_controls(env, "FiniteResolution")
         if gradient not in GRADIENTS:
             msg = f"gradient must be one of {GRADIENTS}, got {gradient!r}"
             raise ValueError(msg)

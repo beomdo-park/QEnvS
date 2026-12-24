@@ -2,7 +2,7 @@
 
 QEnvS models are accepted only after adversarial review: independent reviewers try to
 refute the physics, re-derive the reference formulas, and mutate the code to see whether
-the tests notice. This page records what those reviews found (eight rounds so far), the counterexample that
+the tests notice. This page records what those reviews found (nine rounds so far), the counterexample that
 showed each problem, the fix, and the check that now guards against it. Physics references
 use independent formulas or simulators where noted; statistical coverage measurements and
 API regression checks have the scope and limitations stated in each round.
@@ -155,6 +155,22 @@ mutants.
 | Dephasing axis | The decay of $\langle\sigma_x\rangle$ alone cannot tell a $\sigma_z$ from a $\sigma_y$ jump operator. | Both give the same $\langle\sigma_x\rangle$ at $\delta = \epsilon = 0$. | `dephasing_decay` also starts from $\lvert 0\rangle$ and $\lvert +y\rangle$. |
 | Guards and metadata | Accepting a negative gap, the reference width of `delta`, and the edge $B = \delta$ of the bounded pulse were not covered by the checks. | A reference width of 0.5 instead of 0.05 passed every check. | Plain tests pin the first two; `bounded_minimum_time` includes $B = \delta = 1$. |
 | Wording | The docs read as if the finite-range error were monotone in the range, and as if the QuTiP checks tested the sign convention. | The error oscillates with $L$; the QuTiP Hamiltonian uses the same convention as the model. | The model page states a $1/L$ envelope, and that the analytic checks anchor the convention. |
+
+## Round 9 (2026-12-23): unitary-rewind task
+
+One reviewer who did not write the code re-derived the bound of `rewind/Practice-v0`, tried to
+build a controller that the proof does not cover, and tried to obtain a wrong score through the
+public functions. The bound held: 1296 patterns of local gates and exchanges reached at most 0.6332.
+The table lists what was wrong.
+
+| area | finding | counterexample | fix and guard |
+|---|---|---|---|
+| Reference lines | The docs gave 0.5 as the score "with no memory gate at all" and told users to report against it. | Four fixed gates on the plant qubit score $19/30 = 0.6333$. | The model page lists 0.6333 and 0.6604 (best found without joint processing) and calls the range up to the bound undecided. `score_without_memory` runs the gates through the environment. |
+| Weak check | `measure_and_rotate_below_bound` never ran the environment or the certificate. | It passed for every bound above 0.4583. | Replaced by `score_without_memory`. |
+| Half precision | `float16` angles gave score 0 without an error, because rounded cosines fail the unitarity test. | The stored controller in `float16`: 0.0 instead of 0.933. | Angles are promoted to at least `float32`. `test_half_precision_angles_are_not_a_zero_score`. |
+| Unitarity tolerance | A matrix stretched inside the tolerance gained score. | $+4\times10^{-4}$ on the stored controller. | One Newton step to the nearest unitary; the gain is below $10^{-6}$. `test_stretching_a_matrix_inside_the_tolerance_gains_nothing`. |
+| Argument checks | `pass_probabilities` accepted any number of steps. | Eight matrices with `calls=3` returned the score of a different game. | `ValueError`; `test_wrong_lengths_and_call_numbers`. |
+| Wrappers and scripts | `Wrapper.pulse_controls` was always true, and `scripts/verify_tolerances.py` read `env.model` of every task. | `Wrapper(UnitaryRewind()).pulse_controls` was `True`. | The wrapper delegates the flag; the script skips the task. |
 
 ## How to reproduce
 

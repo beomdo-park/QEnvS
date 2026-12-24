@@ -30,7 +30,7 @@ import make_task_snapshot  # noqa: E402
 
 RUN_KEY = jax.random.PRNGKey(20261016)
 UNIT = 0.1  # a probe amplitude well inside the action bound of the gate task (0.314)
-TASKS = sorted(qenvs.registry)
+TASKS = sorted(t for t in qenvs.registry if qenvs.make(t).pulse_controls)
 HEAVY_TASKS = {"battery/DickeLocal-v0"}
 
 
